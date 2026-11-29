@@ -53,9 +53,42 @@
     nav { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
     nav a { color: var(--muted); text-decoration: none; letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; padding: 8px 10px; border: 1px solid transparent; }
     nav a.on { color: var(--cyan); border-color: var(--line); background: rgba(62, 224, 240, 0.06); }
-    main { min-height: 0; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; }
+    main { min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+    .heroes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .heroes .figure { padding: 8px 10px 10px; }
+    .heroes .num { font-size: clamp(22px, 2.2vw, 32px); }
+    .heroes .figure.emph .num { font-size: clamp(28px, 2.8vw, 40px); }
+    .meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .meter { display: grid; gap: 6px; align-content: start; }
+    .meter h2 { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+    .meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .meter-top .unit { margin: 0; }
+    .meter-val { flex: none; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; }
+    .spark { width: 100%; height: 112px; display: block; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .legend .in { color: var(--cyan); }
+    .legend .out { color: #c5dbe3; }
+    .log-count { display: grid; gap: 4px; margin: 0 0 8px; }
+    .stack { display: flex; height: 7px; background: rgba(62, 224, 240, 0.08); }
+    .stack i { display: block; min-width: 3px; }
+    .stack .pass { background: var(--cyan); }
+    .stack .block { background: var(--warn); }
+    .row.pass { box-shadow: inset 2px 0 0 var(--cyan); }
+    .row.block { box-shadow: inset 2px 0 0 var(--warn); }
+    .row.pass .state { color: var(--cyan); }
+    .row.block .state { color: var(--warn); }
+    .sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+    .sections > .column { min-height: auto; overflow: visible; }
+    .sections > .column .rows { overflow: visible; min-height: auto; }
+    .sections .row > div:first-child { min-width: 0; }
+    .column { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+    .column .rows { overflow: auto; min-height: 0; }
+    .panel-head .host { margin-top: 4px; }
+    .meta { overflow-wrap: anywhere; }
     .panel, .figure { padding: 10px 12px 12px; }
     .panel h2, .figure h2 { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid rgba(80, 214, 232, 0.18); font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #9ad4e2; }
+    .meter h2 { margin: 0; padding: 0; border: 0; }
     .figures, .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
     .num { margin: 4px 0 0; font-size: 36px; line-height: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
     .unit, .host, .hint, .empty, .meta, .notice { margin: 6px 0 0; color: var(--faint); font-size: 11px; }
@@ -76,7 +109,11 @@
       .body { grid-template-columns: 1fr; }
       nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       nav a { flex: none; }
-      .num { font-size: 28px; }
+      .num, .heroes .num, .heroes .figure.emph .num { font-size: 26px; }
+      .board { flex: none; height: auto; }
+      .heroes, .meters, .sections { grid-template-columns: 1fr; }
+      .column { overflow: visible; }
+      .column .rows { overflow: visible; }
     }
   </style>
 </head>
@@ -95,7 +132,7 @@
         <a href="/security">Security</a>
         <a href="/switching">Switching</a>
         <a href="/wireless">Wireless</a>
-        <a href="/dns">DNS</a>
+        <a href="/dns">DNS & DHCP</a>
         <a href="/storage">Storage</a>
         <a href="/admin">Admin</a>
       </nav>
@@ -154,11 +191,195 @@
       return src && src.configured ? src.tone : "idle";
     }
 
-    function figure(title, value, tone, unit) {
-      return el("article", { class: "figure" }, [
+    function figure(title, value, tone, unit, emphasis) {
+      return el("article", { class: "figure" + (emphasis ? " emph" : "") }, [
         el("h2", {}, [title]),
         el("p", { class: "num " + tone }, [value || "–"]),
         unit ? el("p", { class: "unit" }, [unit]) : "",
+      ]);
+    }
+
+    function fillPanel(title, rows, empty, notes, warning, extra, paint) {
+      const head = el("div", { class: "panel-head" }, [el("h2", {}, [title])]);
+      for (const note of notes || []) {
+        if (note) head.append(el("p", { class: "host" }, [note]));
+      }
+      if (warning) head.append(el("p", { class: "warning" }, [warning]));
+      if (extra) head.append(extra);
+      const body = el("div", { class: "rows" });
+      if (!rows.length) body.append(el("p", { class: "empty" }, [empty]));
+      for (const row of rows) {
+        const kind = paint ? (row.tone === "bad" ? " block" : row.tone === "ok" ? " pass" : "") : "";
+        body.append(el("div", { class: "row" + kind }, [
+          el("div", {}, [
+            el("div", { class: "nm" }, [row.name]),
+            row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
+          ]),
+          el("div", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
+        ]));
+      }
+      return el("section", { class: "panel column" }, [head, body]);
+    }
+
+    function svg(tag, attrs, children) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
+      for (const child of children || []) if (child) node.append(child);
+      return node;
+    }
+
+    function smoothPath(points) {
+      const n = (v) => v.toFixed(1);
+      if (points.length < 2) return "";
+      let d = "M " + n(points[0].x) + " " + n(points[0].y);
+      if (points.length === 2) return d + " L " + n(points[1].x) + " " + n(points[1].y);
+      for (let i = 0; i < points.length - 1; i++) {
+        const p0 = points[Math.max(0, i - 1)];
+        const p1 = points[i];
+        const p2 = points[i + 1];
+        const p3 = points[Math.min(points.length - 1, i + 2)];
+        const c1x = p1.x + (p2.x - p0.x) / 6;
+        const c1y = p1.y + (p2.y - p0.y) / 6;
+        const c2x = p2.x - (p3.x - p1.x) / 6;
+        const c2y = p2.y - (p3.y - p1.y) / 6;
+        d += " C " + n(c1x) + " " + n(c1y) + ", " + n(c2x) + " " + n(c2y) + ", " + n(p2.x) + " " + n(p2.y);
+      }
+      return d;
+    }
+
+    function plotted(values) {
+      const series = Array.isArray(values) ? values : [];
+      let start = 0;
+      while (start < series.length && typeof series[start] !== "number") start++;
+      return series.slice(start);
+    }
+
+    function trendChart(series, yMax, label) {
+      const w = 320;
+      const h = 112;
+      const padX = 8;
+      const padY = 12;
+      const drawn = series.map((item) => plotted(item.values));
+      const count = Math.max(1, ...drawn.map((values) => values.length));
+      const peak = yMax > 0 ? yMax : 1;
+      const xOf = (i) => (count <= 1 ? w / 2 : padX + ((w - padX * 2) * i) / (count - 1));
+      const yOf = (v) => padY + (h - padY * 2) * (1 - Math.max(0, Math.min(peak, v)) / peak);
+      const base = h - padY;
+      const runs = [];
+      drawn.forEach((values, index) => {
+        let current = [];
+        const flush = () => {
+          if (current.length) runs.push({ spec: series[index], points: current });
+          current = [];
+        };
+        values.forEach((value, i) => {
+          if (typeof value !== "number" || !Number.isFinite(value)) flush();
+          else current.push({ x: xOf(i), y: yOf(value) });
+        });
+        flush();
+      });
+      const defs = [];
+      const areas = [];
+      const strokes = [];
+      const slug = label.replace(/[^a-z0-9]/gi, "");
+      runs.forEach((run, index) => {
+        const color = run.spec.color;
+        if (run.points.length === 1) {
+          const point = run.points[0];
+          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: 9, fill: color, "fill-opacity": 0.18 }));
+          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: 3.5, fill: color }));
+          return;
+        }
+        const d = smoothPath(run.points);
+        const last = run.points[run.points.length - 1];
+        const first = run.points[0];
+        if (run.spec.fill) {
+          const id = "area" + slug + index;
+          defs.push(svg("linearGradient", { id: id, x1: "0", y1: "0", x2: "0", y2: "1" }, [
+            svg("stop", { offset: "0%", "stop-color": color, "stop-opacity": "0.4" }),
+            svg("stop", { offset: "100%", "stop-color": color, "stop-opacity": "0" }),
+          ]));
+          const area = d + " L " + last.x.toFixed(1) + " " + base.toFixed(1) + " L " + first.x.toFixed(1) + " " + base.toFixed(1) + " Z";
+          areas.push(svg("path", { d: area, fill: "url(#" + id + ")", stroke: "none" }));
+        }
+        strokes.push(svg("path", { d: d, fill: "none", stroke: color, "stroke-width": 7, "stroke-opacity": 0.14, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+        strokes.push(svg("path", { d: d, class: "line", fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+        strokes.push(svg("circle", { cx: last.x.toFixed(1), cy: last.y.toFixed(1), r: 3.2, fill: color }));
+      });
+      const nodes = [];
+      if (defs.length) nodes.push(svg("defs", {}, defs));
+      nodes.push(svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "rgba(80,214,232,0.22)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+      nodes.push(...areas, ...strokes);
+      return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", role: "img", "aria-label": label }, nodes);
+    }
+
+    function percentScale(values) {
+      const nums = plotted(values).filter((value) => typeof value === "number");
+      const peak = nums.reduce((max, value) => Math.max(max, value), 0);
+      if (peak <= 0) return 100;
+      return Math.min(100, Math.max(16, peak * 1.55));
+    }
+
+    function rateScale(series) {
+      const nums = series.flatMap((item) => plotted(item.values).filter((value) => typeof value === "number"));
+      const peak = nums.reduce((max, value) => Math.max(max, value), 0);
+      return peak > 0 ? peak * 1.45 : 1;
+    }
+
+    function meterText(src, label) {
+      const item = ((src && src.meters) || []).find((row) => row.label === label);
+      return item && item.text ? item.text : "–";
+    }
+
+    function chartCard(title, value, values) {
+      const series = Array.isArray(values) ? values : [];
+      const known = series.filter((value) => typeof value === "number").length;
+      return el("section", { class: "panel meter" }, [
+        el("div", { class: "meter-top" }, [
+          el("h2", {}, [title]),
+          el("b", { class: "meter-val" }, [value]),
+        ]),
+        trendChart([{ values: series, color: "#3ee0f0", fill: true }], percentScale(series), title + ", " + known + (known === 1 ? " sample" : " samples")),
+      ]);
+    }
+
+    function throughputCard(chart) {
+      if (!chart) {
+        return el("section", { class: "panel meter" }, [
+          el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
+          el("p", { class: "empty" }, ["No interface counters"]),
+        ]);
+      }
+      const device = chart.device && chart.device !== chart.name ? chart.device : "";
+      const incoming = chart.in || [];
+      const outgoing = chart.out || [];
+      const rates = incoming.concat(outgoing).some((value) => typeof value === "number");
+      const pair = [
+        { values: outgoing, color: "#c5dbe3", fill: true },
+        { values: incoming, color: "#3ee0f0", fill: true },
+      ];
+      return el("section", { class: "panel meter" }, [
+        el("div", { class: "meter-top" }, [
+          el("h2", {}, [chart.name || "Throughput"]),
+          device ? el("span", { class: "unit" }, [device]) : "",
+        ]),
+        el("p", { class: "legend" }, [
+          el("span", { class: "in" }, ["In " + (chart.in_text || "–")]),
+          el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
+        ]),
+        rates
+          ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput")
+          : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
+      ]);
+    }
+
+    function logMix(pass, block) {
+      const bar = el("div", { class: "stack", role: "img", "aria-label": pass + " pass, " + block + " block" });
+      if (pass) bar.append(el("i", { class: "pass", style: "flex:" + pass }));
+      if (block) bar.append(el("i", { class: "block", style: "flex:" + block }));
+      return el("div", { class: "log-count" }, [
+        bar,
+        el("p", { class: "meta" }, [pass + " pass · " + block + " block"]),
       ]);
     }
 
@@ -199,16 +420,31 @@
     function renderSecurity(data) {
       const src = data.sources.opnsense;
       if (!src.configured || !src.ok) return idlePanel(src, "Security · OPNsense");
-      const wrap = el("div", {});
-      wrap.append(figure("Gateway", src.headline, src.tone, src.unit));
-      const detail = el("section", { class: "panel" }, [el("h2", {}, ["Firewall"])]);
-      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
-      detail.append(statGrid(src));
-      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
-      wrap.append(detail);
-      const gateways = (src.groups && src.groups[0] && src.groups[0].rows) || [];
-      wrap.append(listPanel("Gateways", gateways, "No gateways reported"));
-      return wrap;
+      const board = el("div", { class: "board" });
+      const heroes = el("div", { class: "heroes" });
+      const figures = src.figures || [];
+      if (!figures.length) heroes.append(figure("Gateway", src.headline, src.tone, src.unit));
+      for (const item of figures) heroes.append(figure(item.label, item.value, item.tone || "ok", item.unit, item.emphasis));
+      board.append(heroes);
+      const charts = src.charts || {};
+      const meters = el("div", { class: "meters" });
+      meters.append(chartCard("CPU", meterText(src, "CPU"), charts.cpu));
+      meters.append(chartCard("Memory", meterText(src, "Memory"), charts.memory));
+      meters.append(throughputCard(charts.throughput));
+      board.append(meters);
+      const gateways = group(src, "Gateways").rows;
+      const ifaces = group(src, "Interfaces").rows;
+      const notes = [];
+      if (src.host) notes.push(src.host);
+      for (const line of src.details || []) notes.push(line);
+      const sections = el("div", { class: "sections" });
+      sections.append(fillPanel("Gateways", gateways, "No gateways reported", notes, src.warning));
+      sections.append(fillPanel("Interfaces", ifaces, "No interfaces reported"));
+      sections.append(fillPanel("High availability", group(src, "High availability").rows, src.ha_note || "HA not enabled"));
+      const logRows = group(src, "Firewall log").rows;
+      sections.append(fillPanel("Firewall log", logRows, src.log_note || "No firewall log lines", [], "", logRows.length ? logMix(src.log_pass || 0, src.log_block || 0) : "", true));
+      board.append(sections);
+      return board;
     }
 
     function renderSwitching(data) {
@@ -237,15 +473,24 @@
 
     function renderDns(data) {
       const src = data.sources.dns;
-      const panel = el("section", { class: "panel" }, [
-        el("h2", {}, ["DNS · Unbound"]),
-        el("p", { class: "num " + toneOf(src) }, [src.headline && src.headline !== "–" ? src.headline : src.status_label]),
+      const quiet = !src.configured || src.headline === "Off" || ["Not enabled", "Not installed", "Not set", "No permission", "Not reported"].includes(src.status_label);
+      if (quiet || !src.ok) return idlePanel(src, "DNS & DHCP · Dnsmasq");
+      const wrap = el("div", {});
+      wrap.append(figure("Leases", src.headline, toneOf(src), src.unit || "leases"));
+      const detail = el("section", { class: "panel" }, [
+        el("h2", {}, ["Dnsmasq"]),
+        el("p", { class: "state " + toneOf(src) }, [src.status_label]),
       ]);
-      if (src.host) panel.append(el("p", { class: "host" }, [src.host]));
-      if ((src.stats || []).length) panel.append(statGrid(src));
-      if (src.hint) panel.append(el("p", { class: "hint" }, [src.hint]));
-      if (src.warning) panel.append(el("p", { class: "warning" }, [src.warning]));
-      return panel;
+      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
+      if ((src.stats || []).length) detail.append(statGrid(src));
+      if (src.hint) detail.append(el("p", { class: "hint" }, [src.hint]));
+      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
+      wrap.append(detail);
+      wrap.append(listPanel("DHCP leases", group(src, "Leases").rows, "No leases"));
+      wrap.append(listPanel("DHCP ranges", group(src, "Ranges").rows, "No ranges"));
+      wrap.append(listPanel("DNS hosts", group(src, "Hosts").rows, "No host overrides"));
+      wrap.append(listPanel("Forwards", group(src, "Forwards").rows, "No domain forwards"));
+      return wrap;
     }
 
     function renderStorage(data) {

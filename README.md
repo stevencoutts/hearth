@@ -6,10 +6,10 @@ Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. It polls those console
 
 ## Pages
 
-- **Security** (`/security`) — OPNsense. Gateway delay, CPU, memory, disk, uptime, and the gateway list.
+- **Security** (`/security`) — OPNsense. Gateway delay, CPU, memory, disk, uptime, interfaces, high availability when CARP VIPs exist, and the live firewall log.
 - **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
 - **Wireless** (`/wireless`) — UniFi wireless client count and the access-point list.
-- **DNS** (`/dns`) — Unbound on OPNsense (running, stopped, or not reported). Uses the same OPNsense credentials as Security.
+- **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. Lease count, DHCP leases and ranges, DNS host overrides, and domain forwards. Turned off or not installed stays an empty state.
 - **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured.
 - **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, and UNAS Pro connections.
 
@@ -36,7 +36,7 @@ After a save, Admin shows a masked secret: the last four characters, or a short 
 
 UniFi needs `UNIFI_URL` and either `UNIFI_API_KEY` or both `UNIFI_USER` and `UNIFI_PASSWORD`. `UNIFI_SITE` defaults to `default`.
 
-OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsense that user needs Lobby: Dashboard and System: Gateways.
+OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsense that user needs Lobby: Dashboard and System: Gateways. DNS & DHCP also needs Services: Dnsmasq DNS/DHCP. The firewall log needs Diagnostics: Logs: Firewall: Live View. High availability needs Status: Interfaces.
 
 UNAS Pro needs `UNAS_URL` and `UNAS_API_KEY`, or `UNAS_USER` and `UNAS_PASSWORD`. An API key reads pools and disks. A local username and password also lists shares.
 
