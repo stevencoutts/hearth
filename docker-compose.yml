@@ -1,10 +1,29 @@
 # cp .env.example .env && docker compose up -d --build
 # http://localhost:8123
 # Host port 8123 because 8080 is already taken on this machine.
+# Postgres stays on the compose network. It is not published on the host.
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hearth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hearth-local}
+      POSTGRES_DB: ${POSTGRES_DB:-hearth}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   hearth:
     build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "8123:8080"
     env_file:
@@ -12,6 +31,10 @@ services:
         required: false
     environment:
       HEARTH_CONFIG: /app/data/hearth.json
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hearth}:${POSTGRES_PASSWORD:-hearth-local}@postgres:5432/${POSTGRES_DB:-hearth}
     volumes:
       - ./data:/app/data
     restart: unless-stopped
+
+volumes:
+  postgres-data:

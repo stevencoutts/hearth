@@ -43,10 +43,10 @@
     h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.22em; }
     .pipe { color: var(--faint); }
     .summary { margin: 0; letter-spacing: 0.16em; text-transform: uppercase; font-size: 12px; color: var(--muted); }
-    .summary.ok, .num.ok, .state.ok { color: var(--cyan); }
-    .summary.warn, .num.warn, .state.warn { color: var(--warn); }
-    .summary.bad, .num.bad, .state.bad { color: var(--bad); }
-    .summary.idle, .num.idle, .state.idle { color: var(--idle); }
+    .summary.ok, .num.ok, .state.ok, .node-role.ok { color: var(--cyan); }
+    .summary.warn, .num.warn, .state.warn, .node-role.warn { color: var(--warn); }
+    .summary.bad, .num.bad, .state.bad, .node-role.bad { color: var(--bad); }
+    .summary.idle, .num.idle, .state.idle, .node-role.idle { color: var(--idle); }
     .clock { margin: 0; text-align: right; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
     .clock strong { display: block; color: var(--ink); font-size: 16px; font-weight: 560; letter-spacing: 0.04em; }
     .body { min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); margin: 10px 14px; border: 1px solid var(--line); background: rgba(4, 12, 20, 0.65); }
@@ -91,20 +91,28 @@
     .sections.fit { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(280px, 1fr) auto; }
     .topology { min-height: 0; display: flex; flex-direction: column; }
     .topology .topo { width: 100%; flex: 1; min-height: 240px; }
+    .nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .node-name { margin: 0; font-size: 16px; font-weight: 560; }
+    .node-role { margin: 6px 0 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 22px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .node-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin-top: 12px; }
+    .node-grid i { display: block; color: #9ad4e2; font-style: normal; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 3px; }
+    .node-grid b { display: block; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; font-weight: 560; letter-spacing: 0; }
+    .node-grid .unit { margin: 2px 0 0; }
+    .node.caution { border-color: rgba(255, 154, 60, 0.55); }
     .wireless-board { flex: none; min-height: auto; }
     .wireless-board > * { flex-shrink: 0; }
+    .wireless-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+    .wireless-row > * { min-width: 0; }
     .wireless-map { overflow: visible; min-height: 420px; }
     .wireless-map .topo { flex: none; width: 100%; min-width: 0; height: auto; min-height: 380px; display: block; }
     .throughput-hero .spark { width: 100%; height: 248px; }
     .throughput-hero .meter-top { border-bottom: 1px solid rgba(80, 214, 232, 0.18); padding-bottom: 7px; margin-bottom: 4px; }
     .throughput-hero h2 { border: 0; margin: 0; padding: 0; }
     .throughput-hero .legend { font-size: 13px; letter-spacing: 0.06em; }
-    .experience .exp-bar { display: flex; height: 16px; gap: 4px; margin-top: 2px; }
-    .experience .exp-bar i { display: block; min-width: 8px; }
-    .experience .exp-bar .excellent { background: var(--cyan); }
-    .experience .exp-bar .good { background: #9ad4e2; }
-    .experience .exp-bar .fair { background: var(--warn); }
-    .experience .exp-bar .poor { background: var(--bad); }
+    .experience-plot { height: 220px; }
+    .chassis svg { width: 100%; height: auto; display: block; }
+    .bay-notes { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+    .experience .exp-key { margin-top: 8px; }
     .exp-key { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0 0; }
     .exp-key span { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
     .exp-key b { display: block; color: var(--ink); font-size: 20px; font-weight: 560; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-bottom: 2px; }
@@ -156,7 +164,8 @@
       .num, .heroes .num, .heroes .figure.emph .num, .heroes .read.emph .num { font-size: 26px; }
       .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
       .board { flex: none; height: auto; }
-      .heroes, .meters, .sections, .wireless-lists { grid-template-columns: 1fr; }
+      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row { grid-template-columns: 1fr; }
+      .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sections.fit { grid-template-rows: none; flex: none; }
       .topology .topo { height: 420px; flex: none; }
       .wireless-map { min-height: 0; }
@@ -510,15 +519,44 @@
       return panel;
     }
 
+    function nodeStat(label, value, unit) {
+      return el("div", {}, [
+        el("i", {}, [label]),
+        el("b", {}, [value || "–"]),
+        unit ? el("p", { class: "unit" }, [unit]) : "",
+      ]);
+    }
+
+    function nodeCard(node) {
+      const kids = [el("h2", {}, [node.label || "Firewall"])];
+      kids.push(el("p", { class: "node-name" }, [node.name || node.address || "—"]));
+      const notes = [];
+      if (node.address && node.name && node.address !== node.name) notes.push(node.address);
+      if (node.version) notes.push(node.version);
+      if (notes.length) kids.push(el("p", { class: "host" }, [notes.join(" · ")]));
+      if (!node.ok) {
+        kids.push(el("p", { class: "warning" }, [node.hint || "No answer"]));
+        return el("article", { class: "panel node caution" }, kids);
+      }
+      kids.push(el("p", { class: "node-role " + (node.role ? (node.role_tone || "ok") : "idle") }, [node.role || "–"]));
+      kids.push(el("div", { class: "node-grid" }, [
+        nodeStat("Gateways", node.gateways, node.gateways_unit),
+        nodeStat("CPU", node.cpu, ""),
+        nodeStat("Memory", node.memory, ""),
+        nodeStat("Disk", node.disk, ""),
+        nodeStat("Uptime", node.uptime, ""),
+        nodeStat("Load", node.load, node.load_unit),
+        nodeStat("States", node.states, node.states_unit),
+      ]));
+      return el("article", { class: "panel node" }, kids);
+    }
+
     function renderSecurity(data) {
       const src = data.sources.opnsense;
       if (!src.configured || !src.ok) return idlePanel(src, "Security · OPNsense");
       const board = el("div", { class: "board" });
-      const heroes = el("div", { class: "heroes" });
-      const figures = src.figures || [];
-      if (!figures.length) heroes.append(figure("Gateway", src.headline, src.tone, src.unit));
-      else securityHeroes(figures).forEach((card) => heroes.append(card));
-      board.append(heroes);
+      const nodes = Array.isArray(src.nodes) && src.nodes.length ? src.nodes : [];
+      if (nodes.length) board.append(el("div", { class: "nodes" }, nodes.map(nodeCard)));
       const charts = src.charts || {};
       const meters = el("div", { class: "meters" });
       meters.append(chartCard("CPU", meterText(src, "CPU"), charts.cpu));
@@ -1051,77 +1089,96 @@
       return el("section", { class: "panel column quiet" }, [head, body]);
     }
 
-    function signalDbm(text) {
-      const match = String(text || "").match(/(-?\d+(?:\.\d+)?)\s*dBm/i);
-      if (!match) return null;
-      const value = Number(match[1]);
-      return Number.isFinite(value) ? value : null;
+    function experienceColumns(experience) {
+      const keys = ["excellent", "good", "fair", "poor"];
+      const src = experience || {};
+      const length = Math.max(0, ...keys.map((key) => ((src[key] || []).length)));
+      if (!length) return [];
+      const columns = [];
+      for (let i = 0; i < length; i++) {
+        const column = {};
+        keys.forEach((key) => {
+          const value = Number(src[key] && src[key][i]);
+          column[key] = Number.isFinite(value) ? value : 0;
+        });
+        columns.push(column);
+      }
+      return columns;
     }
 
-    function experienceStrip(wl) {
-      const counts = { excellent: 0, good: 0, fair: 0, poor: 0 };
-      for (const row of wl.client_rows || []) {
-        const dbm = signalDbm(row.signal);
-        if (dbm == null) continue;
-        if (dbm >= -60) counts.excellent += 1;
-        else if (dbm >= -75) counts.good += 1;
-        else if (dbm >= -85) counts.fair += 1;
-        else counts.poor += 1;
-      }
-      const order = [
-        ["excellent", "Excellent", counts.excellent],
-        ["good", "Good", counts.good],
-        ["fair", "Fair", counts.fair],
-        ["poor", "Poor", counts.poor],
-      ];
-      const scored = order.reduce((sum, item) => sum + item[2], 0);
+    function experienceChart(columns) {
+      const keys = ["excellent", "good", "fair", "poor"];
+      const colors = { excellent: "#3ee0f0", good: "#9ad4e2", fair: "#ff9a3c", poor: "#ff5a4a" };
+      const names = { excellent: "Excellent", good: "Good", fair: "Fair", poor: "Poor" };
+      const w = 640;
+      const h = 220;
+      const padX = 18;
+      const padY = 16;
+      const capacity = 30;
+      const slot = (w - padX * 2) / capacity;
+      const barW = Math.max(3, slot * 0.72);
+      const base = h - padY;
+      const plotH = h - padY * 2;
+      const peak = Math.max(1, ...columns.map((col) => keys.reduce((sum, key) => sum + col[key], 0)));
+      const parts = [svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "rgba(80,214,232,0.22)", "stroke-width": 1 })];
+      columns.forEach((col, index) => {
+        let y = base;
+        const x = padX + index * slot + (slot - barW) / 2;
+        keys.forEach((key) => {
+          if (!col[key]) return;
+          const bh = (col[key] / peak) * plotH;
+          y -= bh;
+          parts.push(svg("rect", {
+            x: x.toFixed(1),
+            y: y.toFixed(1),
+            width: barW.toFixed(1),
+            height: Math.max(1.5, bh).toFixed(1),
+            fill: colors[key],
+          }));
+        });
+      });
+      const latest = columns[columns.length - 1];
+      return svg("svg", {
+        viewBox: "0 0 " + w + " " + h,
+        class: "spark experience-plot",
+        role: "img",
+        "aria-label": "Wi-Fi experience, " + keys.map((key) => names[key] + " " + latest[key]).join(", "),
+      }, parts);
+    }
+
+    function throughputCaption(chart) {
+      if (!chart) return "";
+      const rates = (chart.in || []).concat(chart.out || []).some((value) => typeof value === "number");
+      if (!rates) return "";
+      const who = chart.name ? chart.name + " · " : "";
+      return who + "In " + (chart.in_text || "–") + " · Out " + (chart.out_text || "–");
+    }
+
+    function experiencePanel(wl) {
+      const columns = experienceColumns(wl.experience);
+      const latest = columns.length ? columns[columns.length - 1] : null;
+      const scored = latest ? latest.excellent + latest.good + latest.fair + latest.poor : 0;
+      const any = columns.some((col) => col.excellent + col.good + col.fair + col.poor > 0);
       const panel = el("section", { class: "panel experience" }, [
         el("div", { class: "panel-head" }, [
           el("h2", {}, ["Wi-Fi experience"]),
-          el("p", { class: "host" }, [scored ? scored + (scored === 1 ? " client with a signal" : " clients with a signal") : "No signal reported"]),
-        ]),
-      ]);
-      if (!scored) return panel;
-      const bar = el("div", { class: "exp-bar", role: "img", "aria-label": order.map((item) => item[1] + " " + item[2]).join(", ") });
-      order.forEach((item) => {
-        if (item[2]) bar.append(el("i", { class: item[0], style: "flex:" + item[2] }));
-      });
-      const key = el("div", { class: "exp-key" });
-      order.forEach((item) => {
-        key.append(el("span", { class: item[0] }, [el("b", {}, [String(item[2])]), item[1]]));
-      });
-      panel.append(bar, key);
-      return panel;
-    }
-
-    function wirelessThroughput(chart) {
-      if (!chart) {
-        return el("section", { class: "panel throughput-hero" }, [
-          el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
-          el("p", { class: "empty" }, ["No byte counters on these access points"]),
-        ]);
-      }
-      const incoming = chart.in || [];
-      const outgoing = chart.out || [];
-      const rates = incoming.concat(outgoing).some((value) => typeof value === "number");
-      const pair = [
-        { values: outgoing, color: "#c5dbe3", fill: true },
-        { values: incoming, color: "#3ee0f0", fill: true },
-      ];
-      const title = chart.name || "Throughput";
-      return el("section", { class: "panel throughput-hero" }, [
-        el("div", { class: "meter-top" }, [
-          el("h2", {}, [title]),
-          el("p", { class: "legend" }, [
-            el("span", { class: "in" }, ["In " + (chart.in_text || "–")]),
-            el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
+          el("p", { class: "host" }, [
+            scored ? scored + (scored === 1 ? " client with a signal" : " clients with a signal") : "No signal reported",
           ]),
         ]),
-        el("p", { class: "host" }, ["Busiest access point, from byte counters"]),
-        rates
-          ? trendChart(pair, rateScale(pair), title + " throughput", { w: 720, h: 240, straight: true })
-          : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
       ]);
+      if (any) {
+        panel.append(experienceChart(columns));
+        const key = el("div", { class: "exp-key" });
+        [["excellent", "Excellent"], ["good", "Good"], ["fair", "Fair"], ["poor", "Poor"]].forEach((item) => {
+          key.append(el("span", { class: item[0] }, [el("b", {}, [String(latest[item[0]])]), item[1]]));
+        });
+        panel.append(key);
+        panel.append(el("p", { class: "host" }, [columns.length + (columns.length === 1 ? " sample" : " samples")]));
+      }
+      const caption = throughputCaption(wl.throughput);
+      if (caption) panel.append(el("p", { class: "host" }, [caption]));
+      return panel;
     }
 
     function renderWireless(data) {
@@ -1137,15 +1194,16 @@
       heroes.append(figure("Access points", total ? String(online) + "/" + String(total) : "0", total ? tone : "idle", "online"));
       heroes.append(figure("Status", wl.status || "–", total ? tone : "idle", wl.status_unit || ""));
       board.append(heroes);
-      board.append(el("section", { class: "panel topology wireless-map" }, [
+      const row = el("div", { class: "wireless-row" });
+      row.append(el("section", { class: "panel topology wireless-map" }, [
         el("div", { class: "panel-head" }, [
           el("h2", {}, ["Topology"]),
           el("p", { class: "host" }, ["Access points on the uplink the controller reported"]),
         ]),
         placementSvg(wl),
       ]));
-      board.append(wirelessThroughput(wl.throughput));
-      board.append(experienceStrip(wl));
+      row.append(experiencePanel(wl));
+      board.append(row);
       const sections = el("div", { class: "sections wireless-lists" });
       sections.append(apPanel(wl.rows || []));
       const list = clientList(wl);
@@ -1290,8 +1348,13 @@
     function render(data) {
       summary.textContent = data.summary.label;
       summary.className = "summary " + data.summary.tone;
-      updated = new Date(data.updated).getTime();
-      fresh.textContent = "Collected " + new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      updated = data.updated ? new Date(data.updated).getTime() : null;
+      if (!updated || Number.isNaN(updated)) {
+        updated = null;
+        fresh.textContent = "";
+      } else {
+        fresh.textContent = "Collected " + new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      }
       markNav();
       if (location.pathname === "/admin") {
         if (!adminReady) {

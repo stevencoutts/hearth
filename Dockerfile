@@ -1,9 +1,10 @@
-FROM python:3.12-alpine
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
-COPY app.py index.html ./
-RUN mkdir -p /app/data && chown nobody:nobody /app/data
+COPY requirements.txt app.py index.html ./
+RUN pip install --no-cache-dir -r requirements.txt \
+ && mkdir -p /app/data && chown nobody:nogroup /app/data
 
 EXPOSE 8080
 USER nobody

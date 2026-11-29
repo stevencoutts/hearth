@@ -7,10 +7,12 @@ import base64
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -21,10 +23,12 @@ from urllib.parse import urlparse
 
 INDEX = Path(__file__).with_name("index.html")
 CONFIG_PATH = Path(os.environ.get("HEARTH_CONFIG", "/app/data/hearth.json"))
-POLL_LOCK = threading.Lock()
-CACHE: dict = {"at": 0.0, "body": None}
+CONFIG_LOCK = threading.Lock()
+WAKE = threading.Event()
 SNAPSHOT: dict = {}
-CACHE_SECONDS = 10
+# The page already refreshes every 15s. Do not poll the devices faster than that.
+POLL_SECONDS = 15
+CONNECT_TIMEOUT = 3
 HISTORY_LIMIT = 30
 # One sample per fresh OPNsense poll. The first throughput slot has no rate.
 HISTORY: list[dict] = []
@@ -32,6 +36,8 @@ HISTORY: list[dict] = []
 SWITCH_HISTORY: list[dict] = []
 # Same poll, access-point byte counters only. The first wireless rate slot is empty.
 WIFI_HISTORY: list[dict] = []
+# One Wi-Fi experience sample per fresh poll. Counts only, never a padded curve.
+EXPERIENCE_HISTORY: list[dict] = []
 TIMEOUT = 6
 SHELL_PATHS = {"/security", "/switching", "/wireless", "/dns", "/storage", "/admin"}
 APPS = {
@@ -150,9 +156,8 @@ def connection_public(app: str) -> dict:
     }
 
 
-def bust_cache() -> None:
-    CACHE["at"] = 0.0
-    CACHE["body"] = None
+def wake_poller() -> None:
+    WAKE.set()
 
 
 def base_url(raw: str) -> str:
@@ -872,6 +877,35 @@ def client_display_name(client: dict) -> str:
     return ""
 
 
+def client_signal_dbm(client: dict) -> float | None:
+    """UniFi `signal` is dBm. RSSI and empty readings are not a bucket."""
+    if "signal" not in client or client.get("signal") is None:
+        return None
+    number = as_float(client.get("signal"))
+    if number is None or number > 0:
+        return None
+    return number
+
+
+def experience_counts(clients: list) -> dict:
+    counts = {"excellent": 0, "good": 0, "fair": 0, "poor": 0}
+    for client in clients:
+        if not isinstance(client, dict) or client_wired(client) is not False:
+            continue
+        dbm = client_signal_dbm(client)
+        if dbm is None:
+            continue
+        if dbm >= -60:
+            counts["excellent"] += 1
+        elif dbm >= -75:
+            counts["good"] += 1
+        elif dbm >= -85:
+            counts["fair"] += 1
+        else:
+            counts["poor"] += 1
+    return counts
+
+
 def client_signal_text(client: dict) -> str:
     if "signal" in client and client.get("signal") is not None:
         number = as_float(client.get("signal"))
@@ -1111,6 +1145,7 @@ def wireless_view(devices: list, clients: list) -> dict:
         "show_signal": any(client_signal_text(client) for client in named),
         "counters": counters,
         "throughput": None,
+        "experience": experience_counts(clients),
     }
 
 
@@ -1669,6 +1704,11 @@ def with_switch_history(presented: dict) -> dict:
     return presented
 
 
+def experience_series(history: list[dict]) -> dict:
+    keys = ("excellent", "good", "fair", "poor")
+    return {key: [int(sample.get(key) or 0) for sample in history] for key in keys}
+
+
 def with_wireless_history(presented: dict) -> dict:
     view = presented.get("wireless")
     if not isinstance(view, dict):
@@ -1676,9 +1716,25 @@ def with_wireless_history(presented: dict) -> dict:
     counters = [item for item in view.get("counters") or [] if item.get("rx") is not None or item.get("tx") is not None]
     if counters:
         push_sample(WIFI_HISTORY, {"t": time.time(), "aps": counters})
+    counts = view.get("experience")
+    # A second pass sees the series (lists), not a fresh count. Don't record that.
+    fresh = isinstance(counts, dict) and all(not isinstance(counts.get(key), list) for key in ("excellent", "good", "fair", "poor"))
+    if fresh:
+        push_sample(
+            EXPERIENCE_HISTORY,
+            {
+                "t": time.time(),
+                "excellent": int(counts.get("excellent") or 0),
+                "good": int(counts.get("good") or 0),
+                "fair": int(counts.get("fair") or 0),
+                "poor": int(counts.get("poor") or 0),
+            },
+        )
     cleaned = dict(view)
     cleaned.pop("counters", None)
     cleaned["throughput"] = switch_throughput(WIFI_HISTORY, "aps") if counters else None
+    if fresh or EXPERIENCE_HISTORY:
+        cleaned["experience"] = experience_series(EXPERIENCE_HISTORY)
     presented["wireless"] = cleaned
     return presented
 
@@ -1835,6 +1891,76 @@ def raid_label(level: str) -> str:
     return text or "Pool"
 
 
+def disk_tone(state: str) -> str:
+    word = state.strip().lower()
+    if word in {"faulted", "failed", "critical", "offline"}:
+        return "bad"
+    if word in {"optimal", "healthy", "ok", "normal"}:
+        return "ok"
+    if not word or word == "empty":
+        return "idle"
+    return "warn"
+
+
+def slot_number(value) -> int | None:
+    if value is None or value is False or value == "":
+        return None
+    match = re.search(r"\d+", str(value))
+    if not match:
+        return None
+    return int(match.group())
+
+
+def face_slot(slot: int, slots: list[int]) -> int | None:
+    """Map a reported slot onto the seven bays of the UNAS Pro face."""
+    if slots and all(1 <= number <= 7 for number in slots):
+        return slot if 1 <= slot <= 7 else None
+    if slots and all(0 <= number <= 6 for number in slots):
+        mapped = slot + 1
+        return mapped if 1 <= mapped <= 7 else None
+    if 1 <= slot <= 7:
+        return slot
+    return None
+
+
+def face_bays(disks: list) -> list[dict]:
+    prepared = []
+    numbers = []
+    for disk in disks:
+        if not isinstance(disk, dict):
+            continue
+        state = str(disk.get("state") or "")
+        if state.lower() == "empty":
+            continue
+        raw = disk.get("slotId")
+        if raw in (None, ""):
+            raw = disk.get("location")
+        number = slot_number(raw)
+        if number is None:
+            continue
+        numbers.append(number)
+        prepared.append((number, disk, state))
+    bays = []
+    seen = set()
+    for number, disk, state in prepared:
+        slot = face_slot(number, numbers)
+        if slot is None or slot in seen:
+            continue
+        seen.add(slot)
+        temp = as_float(disk.get("temperature"))
+        bays.append(
+            {
+                "slot": slot,
+                "model": str(disk.get("model") or disk.get("type") or "Disk"),
+                "temp": f"{trim_num(temp)}°" if temp is not None else "",
+                "state": state.replace("_", " ").title() if state else "Unknown",
+                "tone": disk_tone(state),
+            }
+        )
+    bays.sort(key=lambda bay: bay["slot"])
+    return bays
+
+
 def present_unas(storage: dict | None, info: dict | None, drives: list | None, netio: dict | None, host: str) -> dict:
     storage = storage or {}
     info = info or {}
@@ -1892,15 +2018,19 @@ def present_unas(storage: dict | None, info: dict | None, drives: list | None, n
         state = str(disk.get("state") or "")
         if state.lower() == "empty":
             continue
-        slot = disk.get("slotId") or disk.get("location") or "?"
+        slot = disk.get("slotId")
+        if slot in (None, ""):
+            slot = disk.get("location")
+        if slot in (None, ""):
+            slot = "?"
         model = disk.get("model") or disk.get("type") or "Disk"
         temp_c = as_float(disk.get("temperature"))
         meta = str(model)
         if temp_c is not None:
             meta = f"{model} · {trim_num(temp_c)}°"
-        tone = "ok" if state.lower() in ("optimal", "healthy", "ok", "normal") else "warn"
-        if state.lower() in ("faulted", "failed", "critical", "offline"):
-            tone = "bad"
+        tone = disk_tone(state)
+        if tone == "idle":
+            tone = "warn"
         disk_rows.append(
             {
                 "name": f"Bay {slot}",
@@ -1960,7 +2090,7 @@ def present_unas(storage: dict | None, info: dict | None, drives: list | None, n
         host = f"{name} · {model}"
     elif name:
         host = name
-    return card(
+    presented = card(
         kicker="Storage",
         product="UNAS Pro",
         unit=unit,
@@ -1973,6 +2103,8 @@ def present_unas(storage: dict | None, info: dict | None, drives: list | None, n
         stats=stats[:4],
         groups=groups,
     )
+    presented["bays"] = face_bays(disks)
+    return presented
 
 
 def idle_card(kicker: str, product: str, unit: str, hint: str) -> dict:
@@ -2497,6 +2629,391 @@ def attach_firewall_log(presented: dict, view: dict) -> None:
     presented.setdefault("groups", []).append({"title": "Firewall log", "rows": view["rows"]})
 
 
+BLANK_PEERS = {"", "0.0.0.0", "::", "255.255.255.255"}
+
+
+def address_text(value) -> str:
+    if isinstance(value, (dict, list, bool)) or value is None:
+        return ""
+    text = str(value).strip()
+    if "/" in text:
+        text = text.split("/", 1)[0].strip()
+    if text.startswith("[") and "]" in text:
+        text = text[1 : text.index("]")].strip()
+    if text.count(":") == 1 and "." in text:
+        text = text.split(":", 1)[0].strip()
+    return text
+
+
+def blank_peer(address: str) -> bool:
+    return address.lower() in BLANK_PEERS
+
+
+def secret_key(name: str) -> bool:
+    low = name.lower()
+    return low.endswith("key") or any(word in low for word in ("password", "passwd", "secret", "username", "user", "token"))
+
+
+def named_addresses(payload, names: set[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                low = str(key).lower()
+                if secret_key(low):
+                    continue
+                if low in names and low not in found:
+                    text = address_text(value)
+                    if text:
+                        found[low] = text
+                if isinstance(value, (dict, list)):
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(payload)
+    return found
+
+
+def carp_addresses(payloads: list) -> set[str]:
+    found = set()
+    for payload in payloads:
+        for item in vip_records(payload):
+            for key in ("address", "subnet", "vip"):
+                text = address_text(item.get(key))
+                if text:
+                    found.add(text.lower())
+    return found
+
+
+def same_configured_host(address: str, configured_host: str, resolved: set[str] | None = None) -> bool:
+    if address.lower() == configured_host.strip().lower():
+        return True
+    if not resolved:
+        return False
+    return address.lower() in {item.strip().lower() for item in resolved}
+
+
+def peer_address(hasync, vip_payloads: list, configured_host: str, resolved: set[str] | None = None) -> str:
+    """The other node's address. CARP VIPs are the shared address, so they are never the peer."""
+    vips = carp_addresses(vip_payloads)
+    named = named_addresses(hasync, {"synchronizetoip", "pfsyncpeerip"})
+    candidates = []
+    if named.get("synchronizetoip"):
+        candidates.append(named["synchronizetoip"])
+    if named.get("pfsyncpeerip"):
+        candidates.append(named["pfsyncpeerip"])
+    for payload in vip_payloads:
+        extra = named_addresses(payload, {"pfsyncpeerip"})
+        if extra.get("pfsyncpeerip"):
+            candidates.append(extra["pfsyncpeerip"])
+    seen = set()
+    for raw in candidates:
+        address = address_text(raw)
+        key = address.lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if blank_peer(address) or key in vips or same_configured_host(address, configured_host, resolved):
+            continue
+        return address
+    return ""
+
+
+def discover_peer(enabled: bool, hasync, vip_payloads: list, configured_host: str, resolved: set[str] | None = None) -> str:
+    if not enabled:
+        return ""
+    return peer_address(hasync, vip_payloads, configured_host, resolved)
+
+
+def configured_ips(host: str) -> set[str]:
+    host = host.strip()
+    if not host:
+        return set()
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return set()
+    return {str(item[4][0]).lower() for item in infos if item[4]}
+
+
+def names_match(left: str, right: str) -> bool:
+    a = str(left or "").strip().lower().rstrip(".")
+    b = str(right or "").strip().lower().rstrip(".")
+    return bool(a and b and a == b)
+
+
+def show_discovered(peer: dict, primary_name: str) -> bool:
+    if not str(peer.get("address") or "").strip():
+        return False
+    if peer.get("ok") and names_match(str(peer.get("name") or ""), primary_name):
+        return False
+    return True
+
+
+def figure_value(presented: dict, label: str) -> str:
+    value, _unit = figure_parts(presented, label)
+    return value
+
+
+def figure_parts(presented: dict, label: str) -> tuple[str, str]:
+    for item in presented.get("figures") or []:
+        if isinstance(item, dict) and item.get("label") == label:
+            value = str(item.get("value") or "").strip()
+            unit = str(item.get("unit") or "").strip()
+            if value in {"", "—", "-", "–"}:
+                return "", ""
+            return value, unit
+    return "", ""
+
+
+def gateway_items(payload) -> list:
+    if isinstance(payload, dict):
+        items = payload.get("items")
+        if isinstance(items, list):
+            return [item for item in items if isinstance(item, dict)]
+        return []
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    return []
+
+
+def gateway_face(items: list) -> tuple[str, str]:
+    if not items:
+        return "", ""
+    up = sum(1 for item in items if gateway_tone(item) == "ok")
+    return f"{up}/{len(items)}", "up"
+
+
+def gateway_face_rows(rows: list) -> tuple[str, str]:
+    real = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("name") or "").endswith(" more"):
+            continue
+        if row.get("tone") not in {"ok", "warn", "bad"}:
+            continue
+        real.append(row)
+    if not real:
+        return "", ""
+    up = sum(1 for row in real if row.get("tone") == "ok")
+    return f"{up}/{len(real)}", "up"
+
+
+def shown_address(name: str, address: str) -> str:
+    address = address.strip()
+    if not address or names_match(address, name):
+        return ""
+    return address
+
+
+def configured_node(presented: dict, role: str, role_tone: str, address: str = "") -> dict:
+    details = presented.get("details") or []
+    name = str(presented.get("host") or "")
+    _load, load_unit = figure_parts(presented, "Load")
+    _states, states_unit = figure_parts(presented, "States")
+    rows = []
+    for group in presented.get("groups") or []:
+        if isinstance(group, dict) and group.get("title") == "Gateways":
+            rows = group.get("rows") or []
+            break
+    gateways, gateways_unit = gateway_face_rows(rows)
+    return {
+        "kind": "configured",
+        "label": "Configured firewall",
+        "name": name,
+        "address": shown_address(name, address),
+        "version": details[0] if details else "",
+        "role": role,
+        "role_tone": role_tone or "ok",
+        "gateways": gateways,
+        "gateways_unit": gateways_unit,
+        "cpu": figure_value(presented, "CPU"),
+        "memory": figure_value(presented, "Memory"),
+        "disk": figure_value(presented, "Disk"),
+        "uptime": figure_value(presented, "Uptime"),
+        "load": figure_value(presented, "Load"),
+        "load_unit": load_unit,
+        "states": figure_value(presented, "States"),
+        "states_unit": states_unit,
+        "ok": True,
+        "tone": "ok",
+        "hint": "",
+    }
+
+
+def peer_useful(info, resources, clock) -> bool:
+    if isinstance(info, dict) and (info.get("name") or info.get("versions") or info.get("product_version")):
+        return True
+    if isinstance(resources, dict) and (resources.get("memory") or resources.get("cpu") or resources.get("uptime")):
+        return True
+    if isinstance(clock, dict) and (clock.get("uptime") or clock.get("loadavg")):
+        return True
+    return False
+
+
+def peer_hint(errors: list[str]) -> str:
+    for error in errors:
+        if error and error != "This firmware has no such path":
+            return error
+    for error in errors:
+        if error:
+            return error
+    return "No response"
+
+
+def present_peer(
+    address,
+    info,
+    resources,
+    clock,
+    ha_payloads,
+    denied: bool,
+    errors: list[str],
+    cpu_sample: float | None,
+    gateways=None,
+    disk=None,
+    states=None,
+) -> dict:
+    info = info if isinstance(info, dict) else {}
+    resources = resources if isinstance(resources, dict) else {}
+    clock = clock if isinstance(clock, dict) else {}
+    items = gateway_items(gateways)
+    useful = peer_useful(info, resources, clock) or bool(items) or disk_percent(resources, disk) is not None or state_count(states) is not None
+    if not useful:
+        return {
+            "kind": "discovered",
+            "label": "Discovered peer",
+            "address": address,
+            "name": address,
+            "version": "",
+            "role": "",
+            "role_tone": "idle",
+            "gateways": "",
+            "gateways_unit": "",
+            "cpu": "",
+            "memory": "",
+            "disk": "",
+            "uptime": "",
+            "load": "",
+            "load_unit": "",
+            "states": "",
+            "states_unit": "",
+            "ok": False,
+            "tone": "warn",
+            "hint": peer_hint(errors),
+        }
+    lines = version_lines(info)
+    view = present_ha(ha_payloads, denied and not ha_payloads)
+    role = ""
+    role_tone = "idle"
+    if view.get("enabled"):
+        figure = view.get("figure") or {}
+        role = str(figure.get("value") or "")
+        if role == "Off":
+            role = ""
+        role_tone = str(figure.get("tone") or "ok")
+    cpu = cpu_percent(resources, cpu_sample)
+    mem = memory_percent(resources)
+    disk_pct = disk_percent(resources, disk)
+    load_value, load_unit = load_reading(resources, clock)
+    counted = state_count(states)
+    gw_value, gw_unit = gateway_face(items)
+    return {
+        "kind": "discovered",
+        "label": "Discovered peer",
+        "address": address,
+        "name": str(info.get("name") or "").strip() or address,
+        "version": lines[0] if lines else firewall_version(info),
+        "role": role,
+        "role_tone": role_tone if role else "idle",
+        "gateways": gw_value,
+        "gateways_unit": gw_unit,
+        "cpu": f"{trim_num(cpu)}%" if cpu is not None else "",
+        "memory": f"{trim_num(mem)}%" if mem is not None else "",
+        "disk": f"{trim_num(disk_pct)}%" if disk_pct is not None else "",
+        "uptime": uptime_text(resources, clock),
+        "load": load_value,
+        "load_unit": load_unit,
+        "states": counted[0] if counted else "",
+        "states_unit": counted[1] if counted else "",
+        "ok": True,
+        "tone": "ok",
+        "hint": "",
+    }
+
+
+def with_peer_nodes(presented: dict, ha_view: dict, peer: dict | None = None, address: str = "") -> dict:
+    figure = ha_view.get("figure") or {}
+    role = str(figure.get("value") or "") if ha_view.get("enabled") else ""
+    if role == "Off":
+        role = ""
+    nodes = [configured_node(presented, role, str(figure.get("tone") or "ok"), address)]
+    if peer:
+        nodes.append(peer)
+    presented["nodes"] = nodes
+    return presented
+
+
+def peer_url(address: str) -> str:
+    if ":" in address and not address.startswith("["):
+        return "https://[" + address + "]"
+    return "https://" + address
+
+
+def collect_firewall_peer(address: str, token: str) -> dict:
+    url = peer_url(address)
+    paths = {
+        "resources": ["/api/diagnostics/system/system_resources", "/api/diagnostics/system/systemResources"],
+        "info": ["/api/diagnostics/system/system_information", "/api/diagnostics/system/systemInformation"],
+        "clock": ["/api/diagnostics/system/system_time", "/api/diagnostics/system/systemTime"],
+        "ha_vip": ["/api/diagnostics/interface/get_vip_status", "/api/diagnostics/interface/getVipStatus"],
+        "ha_carp": ["/api/diagnostics/interface/get_carp_status", "/api/diagnostics/interface/getCarpStatus"],
+        "gateways": ["/api/routes/gateway/status"],
+        "disk": ["/api/diagnostics/system/system_disk", "/api/diagnostics/system/systemDisk"],
+        "states": ["/api/diagnostics/firewall/pf_states", "/api/diagnostics/firewall/pfStates"],
+    }
+    try:
+        with ThreadPoolExecutor(max_workers=len(paths) + 1) as pool:
+            jobs = {name: pool.submit(fetch_opnsense, url, token, spec) for name, spec in paths.items()}
+            cpu_job = pool.submit(read_cpu_used, url, token)
+            got = {name: job.result() for name, job in jobs.items()}
+            cpu_sample = cpu_job.result()
+    except Exception as exc:  # noqa: BLE001 - a quiet peer must not blank the primary
+        return present_peer(address, {}, {}, {}, [], False, [tidy_error(exc)], None)
+    info, info_err = got["info"]
+    resources, res_err = got["resources"]
+    clock, clock_err = got["clock"]
+    vip_payload, vip_err = got["ha_vip"]
+    carp_payload, carp_err = got["ha_carp"]
+    gateways, _gw_err = got["gateways"]
+    disk, _disk_err = got["disk"]
+    states, _states_err = got["states"]
+    ha_payloads = []
+    denied = False
+    for payload, error in ((vip_payload, vip_err), (carp_payload, carp_err)):
+        if error == "Missing permission for this read":
+            denied = True
+        elif not error:
+            ha_payloads.append(payload)
+    return present_peer(
+        address,
+        info,
+        resources,
+        clock,
+        ha_payloads,
+        denied and not ha_payloads,
+        [info_err, res_err, clock_err],
+        cpu_sample,
+        gateways,
+        disk,
+        states,
+    )
+
+
 def collect_opnsense() -> dict:
     url = base_url(field("opnsense", "url", "OPNSENSE_URL"))
     key, secret = field("opnsense", "key", "OPNSENSE_KEY"), field("opnsense", "secret", "OPNSENSE_SECRET")
@@ -2518,6 +3035,7 @@ def collect_opnsense() -> dict:
         "ha_vip": ["/api/diagnostics/interface/get_vip_status", "/api/diagnostics/interface/getVipStatus"],
         "ha_carp": ["/api/diagnostics/interface/get_carp_status", "/api/diagnostics/interface/getCarpStatus"],
         "fwlog": ["/api/diagnostics/firewall/log"],
+        "hasync": ["/api/core/hasync/get", "/api/hasync/settings/get", "/api/core/hasync/settings"],
     }
     try:
         with ThreadPoolExecutor(max_workers=len(paths) + 1) as pool:
@@ -2584,7 +3102,20 @@ def collect_opnsense() -> dict:
                 denied = True
             elif not error:
                 ha_payloads.append(payload)
-        attach_ha(presented, present_ha(ha_payloads, denied and not ha_payloads))
+        ha_view = present_ha(ha_payloads, denied and not ha_payloads)
+        attach_ha(presented, ha_view)
+        hasync_payload, _hasync_err = got["hasync"]
+        peer = None
+        if ha_view.get("enabled"):
+            address = discover_peer(True, hasync_payload, ha_payloads, host, configured_ips(host))
+            if address:
+                try:
+                    found = collect_firewall_peer(address, token)
+                except Exception as exc:  # noqa: BLE001
+                    found = present_peer(address, {}, {}, {}, [], False, [tidy_error(exc)], None)
+                if show_discovered(found, str(presented.get("host") or "")):
+                    peer = found
+        with_peer_nodes(presented, ha_view, peer, host)
         log_payload, log_err = got["fwlog"]
         attach_firewall_log(presented, present_firewall_log(log_payload, log_err))
         presented["dns"] = dns
@@ -2687,22 +3218,22 @@ def clean_connection(app: str, body: dict) -> dict:
 
 def save_connection(app: str, body: dict) -> dict:
     cleaned = clean_connection(app, body)
-    with POLL_LOCK:
+    with CONFIG_LOCK:
         store = load_store()
         store[app] = cleaned
         write_store(store)
-        bust_cache()
+    wake_poller()
     return connection_public(app)
 
 
 def delete_connection(app: str) -> dict:
     if app not in APPS:
         raise ValueError("Unknown app")
-    with POLL_LOCK:
+    with CONFIG_LOCK:
         store = load_store()
         store.pop(app, None)
         write_store(store)
-        bust_cache()
+    wake_poller()
     return connection_public(app)
 
 
@@ -2713,46 +3244,226 @@ def admin_payload() -> dict:
     }
 
 
-def collect() -> dict:
-    # ponytail: one global lock around the poll. Fine for a single homelab page.
+PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas")
+HISTORY_BUCKETS = {
+    "firewall": HISTORY,
+    "switching": SWITCH_HISTORY,
+    "wireless": WIFI_HISTORY,
+    "experience": EXPERIENCE_HISTORY,
+}
+
+
+def database_url() -> str:
+    return os.environ.get("DATABASE_URL", "").strip()
+
+
+def connect():
+    """One short-lived connection. The HTTP handler and the poller never share one."""
+    import psycopg
+
+    url = database_url()
+    if not url:
+        raise RuntimeError("DATABASE_URL is not set")
+    return psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT, options="-c statement_timeout=3000")
+
+
+def ensure_schema(conn) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS snapshot (
+            source TEXT PRIMARY KEY,
+            body JSONB NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS history (
+            id BIGSERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            sample JSONB NOT NULL,
+            recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS history_name_id ON history (name, id)")
+
+
+def empty_sources() -> dict:
+    return {
+        "unifi": idle_card("Network", "UniFi", "clients", "Set UNIFI_URL and either UNIFI_API_KEY or UNIFI_USER and UNIFI_PASSWORD."),
+        "opnsense": idle_card("Firewall", "OPNsense", "ms", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET. The key needs Dashboard and Gateways."),
+        "dns": idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET."),
+        "unas": idle_card("Storage", "UNAS Pro", "% used", "Set UNAS_URL and UNAS_API_KEY, or UNAS_USER and UNAS_PASSWORD."),
+    }
+
+
+def database_error() -> dict:
+    hint = "Database unavailable"
+    sources = {
+        "unifi": down_card("Network", "UniFi", "clients", "", hint),
+        "opnsense": down_card("Firewall", "OPNsense", "ms", "", hint),
+        "dns": down_card("DNS & DHCP", "Dnsmasq", "leases", "", hint),
+        "unas": down_card("Storage", "UNAS Pro", "% used", "", hint),
+    }
+    return {"updated": None, "summary": {"label": hint, "tone": "bad"}, "sources": sources}
+
+
+def iso_stamp(value) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    text = str(value).strip()
+    return text or None
+
+
+def assemble_status(rows: list) -> dict:
+    """Build the page payload from snapshot rows. No device calls."""
+    found = {}
+    stamps = []
+    for row in rows:
+        source, body, updated = row[0], row[1], row[2] if len(row) > 2 else None
+        if isinstance(body, str):
+            body = json.loads(body)
+        if source == "peer" or source not in PAGE_SOURCES:
+            continue
+        if not isinstance(body, dict):
+            continue
+        found[source] = body
+        stamp = iso_stamp(updated)
+        if stamp:
+            stamps.append(stamp)
+    if not found:
+        return {"updated": None, "summary": {"label": "Waiting on credentials", "tone": "idle"}, "sources": empty_sources()}
+    sources = empty_sources()
+    sources.update(found)
+    summary = summarize(sources)
+    return {"updated": max(stamps) if stamps else None, "summary": summary, "sources": sources}
+
+
+def read_status() -> dict:
+    """SELECT the latest snapshots. Does not poll and does not take the config lock."""
+    try:
+        with connect() as conn:
+            rows = conn.execute("SELECT source, body, updated_at FROM snapshot").fetchall()
+    except Exception:
+        return database_error()
+    return assemble_status(rows)
+
+
+def discovered_peer(firewall: dict) -> dict:
+    for node in firewall.get("nodes") or []:
+        if isinstance(node, dict) and node.get("kind") == "discovered":
+            return node
+    return {}
+
+
+def load_histories(conn) -> None:
+    for name, bucket in HISTORY_BUCKETS.items():
+        rows = conn.execute(
+            "SELECT sample FROM history WHERE name = %s ORDER BY id DESC LIMIT %s",
+            (name, HISTORY_LIMIT),
+        ).fetchall()
+        samples = []
+        for row in reversed(rows):
+            sample = row[0]
+            if isinstance(sample, str):
+                sample = json.loads(sample)
+            if isinstance(sample, dict):
+                samples.append(sample)
+        bucket.clear()
+        bucket.extend(samples[-HISTORY_LIMIT:])
+
+
+def save_histories(conn) -> None:
+    from psycopg.types.json import Jsonb
+
+    for name, bucket in HISTORY_BUCKETS.items():
+        conn.execute("DELETE FROM history WHERE name = %s", (name,))
+        for sample in bucket[-HISTORY_LIMIT:]:
+            conn.execute("INSERT INTO history (name, sample) VALUES (%s, %s)", (name, Jsonb(sample)))
+
+
+def store_round(sources: dict, updated: datetime) -> None:
+    from psycopg.types.json import Jsonb
+
+    peer = discovered_peer(sources.get("opnsense") or {})
+    rows = [(name, sources[name]) for name in PAGE_SOURCES]
+    rows.append(("peer", peer))
+    with connect() as conn:
+        with conn.transaction():
+            for source, body in rows:
+                conn.execute(
+                    """
+                    INSERT INTO snapshot (source, body, updated_at)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (source) DO UPDATE
+                    SET body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
+                    """,
+                    (source, Jsonb(body), updated),
+                )
+            save_histories(conn)
+
+
+def poll_devices() -> dict:
+    """Talk to the consoles. Only the poller calls this."""
     global SNAPSHOT
-    with POLL_LOCK:
-        now = time.time()
-        if CACHE["body"] is not None and now - CACHE["at"] < CACHE_SECONDS:
-            return CACHE["body"]
+    with CONFIG_LOCK:
         SNAPSHOT = load_store()
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            futures = {
-                "unifi": pool.submit(collect_unifi),
-                "opnsense": pool.submit(collect_opnsense),
-                "unas": pool.submit(collect_unas),
-            }
-            sources = {name: future.result() for name, future in futures.items()}
-        dns = sources["opnsense"].pop("dns", None)
-        if dns is None:
-            firewall = sources["opnsense"]
-            if firewall.get("configured"):
-                dns = down_card("DNS & DHCP", "Dnsmasq", "leases", firewall.get("host") or "", firewall.get("hint") or "OPNsense did not answer")
-            else:
-                dns = idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET.")
-        sources["dns"] = dns
-        body = {
-            "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "summary": summarize(sources),
-            "sources": sources,
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {
+            "unifi": pool.submit(collect_unifi),
+            "opnsense": pool.submit(collect_opnsense),
+            "unas": pool.submit(collect_unas),
         }
-        CACHE["at"] = time.time()
-        CACHE["body"] = body
-        bits = []
-        for name, source in sources.items():
-            if not source.get("configured"):
-                bits.append(f"{name}=idle")
-            elif source.get("ok"):
-                bits.append(f"{name}={source.get('tone')}")
-            else:
-                bits.append(f"{name}=down")
-        print("hearth " + " ".join(bits), flush=True)
-        return body
+        sources = {name: future.result() for name, future in futures.items()}
+    dns = sources["opnsense"].pop("dns", None)
+    if dns is None:
+        firewall = sources["opnsense"]
+        if firewall.get("configured"):
+            dns = down_card("DNS & DHCP", "Dnsmasq", "leases", firewall.get("host") or "", firewall.get("hint") or "OPNsense did not answer")
+        else:
+            dns = idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET.")
+    sources["dns"] = dns
+    bits = []
+    for name, source in sources.items():
+        if not source.get("configured"):
+            bits.append(f"{name}=idle")
+        elif source.get("ok"):
+            bits.append(f"{name}={source.get('tone')}")
+        else:
+            bits.append(f"{name}=down")
+    print("hearth " + " ".join(bits), flush=True)
+    return sources
+
+
+def poll_once() -> None:
+    sources = poll_devices()
+    store_round(sources, datetime.now(timezone.utc))
+
+
+def poll_loop() -> None:
+    while True:
+        try:
+            with connect() as conn:
+                ensure_schema(conn)
+                load_histories(conn)
+            break
+        except Exception as exc:
+            print("hearth database unavailable", exc.__class__.__name__, flush=True)
+            WAKE.wait(POLL_SECONDS)
+            WAKE.clear()
+    while True:
+        started = time.monotonic()
+        try:
+            poll_once()
+        except Exception as exc:
+            print("hearth poll failed", exc.__class__.__name__, flush=True)
+        remaining = POLL_SECONDS - (time.monotonic() - started)
+        WAKE.wait(remaining if remaining > 0 else 0)
+        WAKE.clear()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2764,7 +3475,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/api/status":
-            self._json(200, collect())
+            self._json(200, read_status())
             return
         if path == "/api/admin":
             self._json(200, admin_payload())
@@ -2824,7 +3535,17 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
+def prepare_database() -> None:
+    try:
+        with connect() as conn:
+            ensure_schema(conn)
+    except Exception as exc:
+        print("hearth database unavailable", exc.__class__.__name__, flush=True)
+
+
 def serve() -> None:
+    prepare_database()
+    threading.Thread(target=poll_loop, name="hearth-poll", daemon=True).start()
     port = 8080
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     print(f"hearth listening on {port}", flush=True)
@@ -3036,6 +3757,7 @@ def self_test() -> None:
     assert next(node for node in placed["wireless"]["nodes"] if node["name"] == "Loft")["note"] == loft_row["channel"]
     assert {node["name"] for node in placed["wireless"]["nodes"] if node["kind"] == "switch"} == {"Core"}
     assert placed["wireless"]["client_rows"] == [{"name": "phone", "meta": "Loft · 5 GHz ch 36", "signal": "-54 dBm"}]
+    assert placed["wireless"]["experience"] == {"excellent": 1, "good": 1, "fair": 0, "poor": 0}
     assert placed["wireless"]["client_total"] == 1
     assert placed["wireless"]["show_signal"] is True
     assert placed["wireless"]["counters"] == [{"id": "ap1", "name": "Loft", "model": "U7-Pro", "rx": 100.0, "tx": 40.0}]
@@ -3045,6 +3767,22 @@ def self_test() -> None:
     rssi_only = present_unifi([], [loft_ap], [{"name": "tablet", "is_wired": False, "ap_mac": "ap1", "rssi": 41}], "udm.lan")
     assert rssi_only["wireless"]["client_rows"][0]["signal"] == "41"
     assert rssi_only["wireless"]["show_signal"] is True
+    assert rssi_only["wireless"]["experience"] == {"excellent": 0, "good": 0, "fair": 0, "poor": 0}
+    assert experience_counts(
+        [
+            {"is_wired": False, "signal": -60},
+            {"is_wired": False, "signal": -61},
+            {"is_wired": False, "signal": -75},
+            {"is_wired": False, "signal": -76},
+            {"is_wired": False, "signal": -85},
+            {"is_wired": False, "signal": -86},
+            {"is_wired": False, "signal": None},
+            {"is_wired": False},
+            {"is_wired": False, "rssi": 10},
+            {"is_wired": False, "signal": 20},
+            {"is_wired": True, "signal": -90},
+        ]
+    ) == {"excellent": 1, "good": 2, "fair": 2, "poor": 1}
     many = [{"hostname": f"client-{index:02d}", "is_wired": False} for index in range(CLIENT_CAP + 1)]
     capped = present_unifi([], [loft_ap], many, "udm.lan")
     assert capped["wireless"]["client_total"] == CLIENT_CAP + 1
@@ -3060,12 +3798,18 @@ def self_test() -> None:
     plain = present_unifi([], [{"name": "Loft", "type": "uap", "state": 1}], [], "udm.lan")
     assert plain["wireless"]["counters"] == []
     WIFI_HISTORY.clear()
+    EXPERIENCE_HISTORY.clear()
     SWITCH_HISTORY.clear()
     quiet_rates = with_wireless_history(placed)
     assert "counters" not in quiet_rates["wireless"]
     assert quiet_rates["wireless"]["throughput"]["name"] == "Loft"
     assert quiet_rates["wireless"]["throughput"]["in"] == [None]
     assert quiet_rates["wireless"]["throughput"]["out"] == [None]
+    assert quiet_rates["wireless"]["experience"]["excellent"] == [1]
+    assert quiet_rates["wireless"]["experience"]["good"] == [1]
+    assert quiet_rates["wireless"]["experience"]["fair"] == [0]
+    assert quiet_rates["wireless"]["experience"]["poor"] == [0]
+    assert len(quiet_rates["wireless"]["experience"]["excellent"]) == 1
     assert SWITCH_HISTORY == []
     WIFI_HISTORY.clear()
     assert with_wireless_history(plain)["wireless"]["throughput"] is None
@@ -3144,6 +3888,64 @@ def self_test() -> None:
     assert ha_off["note"] == "HA not enabled"
     ha_denied = present_ha([], True)
     assert "Status: Interfaces" in ha_denied["note"]
+    sync_payload = {"hasync": {"synchronizetoip": "192.0.2.2", "pfsyncpeerip": "192.0.2.2", "username": "root", "password": "s3cret-value"}}
+    vip_rows = [{"rows": [{"vhid": "1", "subnet": "192.0.2.22", "status": "MASTER"}]}]
+    assert discover_peer(True, sync_payload, vip_rows, "fw-pri.example") == "192.0.2.2"
+    assert "s3cret-value" not in discover_peer(True, sync_payload, vip_rows, "fw-pri.example")
+    assert discover_peer(True, {"hasync": {"synchronizetoip": "192.0.2.22", "pfsyncpeerip": "192.0.2.2"}}, vip_rows, "fw-pri.example") == "192.0.2.2"
+    assert discover_peer(False, sync_payload, vip_rows, "fw-pri.example") == ""
+    assert discover_peer(True, {"hasync": {"synchronizetoip": "0.0.0.0", "pfsyncpeerip": ""}}, [], "fw-pri.example") == ""
+    assert discover_peer(True, {"hasync": {"synchronizetoip": "10.0.0.5"}}, [], "10.0.0.5") == ""
+    assert discover_peer(True, {"hasync": {"pfsyncpeerip": "10.1.1.2"}}, [], "10.0.0.1") == "10.1.1.2"
+    assert discover_peer(True, {"hasync": {}}, [{"pfsyncpeerip": "10.1.1.2"}], "10.0.0.1") == "10.1.1.2"
+    assert discover_peer(True, {"hasync": {"disablepreempt": "0"}}, [], "fw-pri.example") == ""
+    assert discover_peer(True, sync_payload, [], "fw.example", {"192.0.2.2"}) == ""
+    peer = present_peer(
+        "192.0.2.2",
+        {"name": "fw-sec.example", "versions": ["OPNsense 26.7.10-amd64"]},
+        {"memory": {"used": 50, "total": 100}},
+        {"uptime": "4 days, 12:00:00"},
+        [{"rows": [{"vhid": "1", "subnet": "10.0.0.1", "status": "BACKUP"}]}],
+        False,
+        [],
+        7.5,
+    )
+    assert peer["ok"] is True and peer["tone"] == "ok" and peer["role"] == "Backup"
+    assert peer["cpu"] == "7.5%" and peer["memory"] == "50%" and peer["uptime"] == "4d 12h"
+    assert peer["disk"] == "" and peer["states"] == "" and peer["gateways"] == ""
+    assert peer["name"] == "fw-sec.example"
+    rich = present_peer(
+        "192.0.2.2",
+        {"name": "fw-sec.example", "versions": ["OPNsense 26.7.10-amd64"]},
+        {"memory": {"used": 55, "total": 100}},
+        {"uptime": "4 days, 12:00:00", "loadavg": "0.96, 0.81, 0.75"},
+        [{"rows": [{"vhid": "1", "subnet": "10.0.0.1", "status": "BACKUP"}]}],
+        False,
+        [],
+        16,
+        [{"name": "WAN", "status": "none"}, {"name": "WAN2", "status": "down"}],
+        {"devices": [{"mountpoint": "/", "used_pct": 8}]},
+        {"current": "900", "limit": "400000"},
+    )
+    assert rich["cpu"] == "16%" and rich["memory"] == "55%" and rich["disk"] == "8%"
+    assert rich["gateways"] == "1/2" and rich["states"] == "900" and rich["load"] == "0.96"
+    assert rich["cpu"] != "11%"
+    assert "s3cret-value" not in json.dumps(peer)
+    quiet_page = {
+        "tone": "ok",
+        "ok": True,
+        "host": "fw-pri.example",
+        "figures": [{"label": "CPU", "value": "11%"}, {"label": "Memory", "value": "33.7%"}, {"label": "Uptime", "value": "4d 11h"}],
+        "details": ["OPNsense 26.7.10-amd64"],
+    }
+    missed = present_peer("192.0.2.2", {}, {}, {}, [], False, ["Timed out"], None)
+    with_peer_nodes(quiet_page, {"enabled": True, "figure": {"value": "Master", "tone": "ok"}}, missed)
+    assert quiet_page["tone"] == "ok" and quiet_page["ok"] is True
+    assert quiet_page["nodes"][0]["label"] == "Configured firewall"
+    assert quiet_page["nodes"][0]["role"] == "Master"
+    assert quiet_page["nodes"][1]["tone"] == "warn" and quiet_page["nodes"][1]["hint"] == "Timed out"
+    assert show_discovered(peer, "fw-pri.example") is True
+    assert show_discovered(peer, "fw-sec.example") is False
     logged = present_firewall_log(
         [{"action": "block", "interface": "wan", "src": "203.0.113.8", "srcport": "51514", "dst": "198.51.100.10", "dstport": "443", "protoname": "tcp", "timestamp": "2026-11-29T12:00:02"},
          {"act": "pass", "interface": "lan", "src": "192.168.1.20", "dst": "1.1.1.1", "protoname": "udp", "timestamp": "2026-11-29T12:00:09"}],
@@ -3194,6 +3996,11 @@ def self_test() -> None:
     assert quiet_fw["groups"][0]["rows"][0]["state"] == "Online"
     assert quiet_fw["groups"][0]["rows"][0]["tone"] == "ok"
     assert quiet_fw["host"] == "fw-pri.example"
+    pri = configured_node(quiet_fw, "Master", "ok", "fw.example")
+    assert pri["gateways"] == "1/1" and pri["cpu"] == "10%" and pri["disk"] == "3%"
+    assert pri["uptime"] == "4d 4h" and pri["load"] == "0.59" and pri["states"] == "2106"
+    assert pri["states_unit"] == "of 797400"
+    assert pri["address"] == "fw.example"
     assert "26.7.10-amd64" in quiet_fw["details"][0]
     assert any(item["label"] == "States" and item["value"] == "2106" for item in quiet_fw["figures"])
     assert any(item["label"] == "Load" and item["value"] == "0.59" for item in quiet_fw["figures"])
@@ -3220,6 +4027,47 @@ def self_test() -> None:
     assert storage["host"] == "nas · UNAS Pro"
     assert storage["groups"][0]["rows"][0]["name"] == "Bay 1"
     assert storage["groups"][1]["rows"][0]["name"] == "media"
+    assert storage["bays"] == [{"slot": 1, "model": "WDC", "temp": "41°", "state": "Optimal", "tone": "ok"}]
+    shifted = face_bays(
+        [
+            {"slotId": 0, "model": "A", "state": "optimal"},
+            {"slotId": 2, "model": "B", "state": "degraded", "temperature": 44},
+            {"slotId": 3, "model": "C", "state": "failed"},
+            {"slotId": 4, "model": "D", "state": "empty"},
+        ]
+    )
+    assert [bay["slot"] for bay in shifted] == [1, 3, 4]
+    assert [bay["tone"] for bay in shifted] == ["ok", "warn", "bad"]
+    kept = face_bays(
+        [
+            {"slotId": "1", "model": "A", "state": "optimal"},
+            {"slotId": "8", "model": "D", "state": "optimal"},
+            {"slotId": "6", "model": "B", "state": "faulted"},
+        ]
+    )
+    assert [(bay["slot"], bay["tone"]) for bay in kept] == [(1, "ok"), (6, "bad")]
+    blank = assemble_status([])
+    assert blank["sources"]["unas"]["configured"] is False
+    assert blank["summary"]["label"] == "Waiting on credentials"
+    assert blank["updated"] is None
+    stored = assemble_status(
+        [
+            ("unifi", idle_card("Network", "UniFi", "clients", "x"), "2026-11-29T19:00:00Z"),
+            ("opnsense", {"configured": True, "ok": True, "tone": "ok", "nodes": [{"kind": "discovered", "name": "fw-sec.example"}]}, "2026-11-29T19:00:01Z"),
+            ("dns", idle_card("DNS & DHCP", "Dnsmasq", "leases", "x"), "2026-11-29T19:00:00Z"),
+            ("unas", idle_card("Storage", "UNAS Pro", "% used", "x"), "2026-11-29T19:00:00Z"),
+            ("peer", {"kind": "discovered", "name": "fw-sec.example"}, "2026-11-29T19:00:01Z"),
+        ]
+    )
+    assert "peer" not in stored["sources"]
+    assert stored["sources"]["opnsense"]["nodes"][0]["name"] == "fw-sec.example"
+    assert stored["updated"] == "2026-11-29T19:00:01Z"
+    assert "s3cret" not in json.dumps(stored)
+    asleep = WAKE.is_set()
+    wake_poller()
+    assert WAKE.is_set() is True
+    WAKE.clear()
+    assert WAKE.is_set() is asleep
     assert summarize({"unifi": unifi, "opnsense": firewall, "unas": storage})["label"] == "Degraded"
     quiet = dict(unifi)
     quiet["tone"] = "ok"

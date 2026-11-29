@@ -1,16 +1,16 @@
 # Hearth
 
-Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. It polls those consoles on the LAN and shows the result in a browser. The status pages are read-only. Admin is the only page that writes anything, and it only writes connection settings on this host.
+Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. A background poll talks to those consoles. The status pages only read PostgreSQL. Admin is the only page that writes connection settings, and it writes them on this host, not in the database.
 
-`/` redirects to `/security`. The page calls `/api/status` every 15 seconds. The server caches each poll for 10 seconds.
+`/` redirects to `/security`. The page calls `/api/status` every 15 seconds. The poller uses the same interval and does not run faster.
 
 ## Pages
 
-- **Security** (`/security`) — OPNsense. Gateway delay, CPU, memory, disk, uptime, interfaces, high availability when CARP VIPs exist, and the live firewall log.
+- **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU, memory, and throughput graphs stay below, with gateway delay, interfaces, high availability, and the live firewall log.
 - **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
-- **Wireless** (`/wireless`) — UniFi wireless client count and the access-point list.
+- **Wireless** (`/wireless`) — UniFi wireless client count, the uplink tree, and a Wi-Fi experience chart beside it from client signal.
 - **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. Lease count, DHCP leases and ranges, DNS host overrides, and domain forwards. Turned off or not installed stays an empty state.
-- **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured.
+- **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. Bay slots are stored with the snapshot.
 - **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, and UNAS Pro connections.
 
 A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look.
@@ -31,6 +31,12 @@ Compose publishes host port **8123** to the container port 8080 (`8123:8080`). P
 Set them in `.env` (see `.env.example`) or on the Admin page. Admin stores them in `data/hearth.json` (`HEARTH_CONFIG`, mounted at `/app/data`). A value saved from Admin is what the next poll uses for that field. Removing a connection on Admin drops it from `data/hearth.json` and the `.env` value applies again.
 
 `.env` and `data/` are in `.gitignore`. Keep secrets there. Do not commit them.
+
+## Database
+
+Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, UNAS, and the HA peer) and `history` (chart samples, capped around 30). API keys and passwords stay in `data/hearth.json` and `.env`.
+
+Local defaults, only for this network, are database `hearth`, user `hearth`, and password `hearth-local`. Override `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `DATABASE_URL` in `.env`. The named volume `postgres-data` keeps the database across rebuilds.
 
 After a save, Admin shows a masked secret: the last four characters, or a short mask when the value is four characters or fewer. An empty secret is shown as "not set". `/api/status` and `/api/admin` do not return the full keys.
 
