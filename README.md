@@ -1,0 +1,51 @@
+# Hearth
+
+Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. It polls those consoles on the LAN and shows the result in a browser. The status pages are read-only. Admin is the only page that writes anything, and it only writes connection settings on this host.
+
+`/` redirects to `/security`. The page calls `/api/status` every 15 seconds. The server caches each poll for 10 seconds.
+
+## Pages
+
+- **Security** (`/security`) — OPNsense. Gateway delay, CPU, memory, disk, uptime, and the gateway list.
+- **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
+- **Wireless** (`/wireless`) — UniFi wireless client count and the access-point list.
+- **DNS** (`/dns`) — Unbound on OPNsense (running, stopped, or not reported). Uses the same OPNsense credentials as Security.
+- **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured.
+- **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, and UNAS Pro connections.
+
+A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look.
+
+## Run
+
+```sh
+cp .env.example .env
+docker compose up -d --build
+```
+
+Open http://localhost:8123.
+
+Compose publishes host port **8123** to the container port 8080 (`8123:8080`). Port 8080 was already taken on the author's machine, so the host port in `docker-compose.yml` is 8123. Inside the container the app listens on 8080. `.env` is optional; leave a block empty and that console stays unconfigured.
+
+## Credentials
+
+Set them in `.env` (see `.env.example`) or on the Admin page. Admin stores them in `data/hearth.json` (`HEARTH_CONFIG`, mounted at `/app/data`). A value saved from Admin is what the next poll uses for that field. Removing a connection on Admin drops it from `data/hearth.json` and the `.env` value applies again.
+
+`.env` and `data/` are in `.gitignore`. Keep secrets there. Do not commit them.
+
+After a save, Admin shows a masked secret: the last four characters, or a short mask when the value is four characters or fewer. An empty secret is shown as "not set". `/api/status` and `/api/admin` do not return the full keys.
+
+UniFi needs `UNIFI_URL` and either `UNIFI_API_KEY` or both `UNIFI_USER` and `UNIFI_PASSWORD`. `UNIFI_SITE` defaults to `default`.
+
+OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsense that user needs Lobby: Dashboard and System: Gateways.
+
+UNAS Pro needs `UNAS_URL` and `UNAS_API_KEY`, or `UNAS_USER` and `UNAS_PASSWORD`. An API key reads pools and disks. A local username and password also lists shares.
+
+Admin is not a login gate. Anyone who can open the published port can change the keys.
+
+## Certificates
+
+Hearth does not verify the consoles' TLS certificates. UniFi, OPNsense, and UNAS Pro ship self-signed certificates, and the client leaves verification off (`ssl.CERT_NONE`, hostname checks disabled).
+
+## License
+
+[MIT](LICENSE).
