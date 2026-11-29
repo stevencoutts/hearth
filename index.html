@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Hearth</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23071218'/%3E%3Crect x='1' y='1' width='14' height='14' fill='none' stroke='%233ee0f0' stroke-width='1'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2304070d'/%3E%3Crect x='1' y='1' width='14' height='14' fill='none' stroke='%233ee0f0' stroke-width='1'/%3E%3C/svg%3E">
   <style>
     :root {
       color-scheme: dark;
@@ -16,7 +16,6 @@
       --faint: #4e6c78;
       --line: rgba(80, 214, 232, 0.32);
       --cyan: #3ee0f0;
-      --cyan-dim: rgba(62, 224, 240, 0.14);
       --warn: #ff9a3c;
       --bad: #ff5a4a;
       --idle: #5d7682;
@@ -33,157 +32,51 @@
       font: 13px/1.35 "Segoe UI", "Avenir Next", sans-serif;
       font-variant-numeric: tabular-nums;
     }
-    .shell {
-      min-height: 100vh;
-      height: 100vh;
-      display: grid;
-      grid-template-rows: auto minmax(0, 1fr) auto;
-      gap: 10px;
-      padding: 12px 14px 10px;
-    }
+    .shell { min-height: 100vh; height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
     .top, .panel, .figure {
       background: var(--panel);
       border: 1px solid var(--line);
-      box-shadow: inset 0 0 24px rgba(0, 170, 200, 0.05), 0 0 18px rgba(0, 140, 170, 0.06);
-      position: relative;
+      box-shadow: inset 0 0 24px rgba(0, 170, 200, 0.05);
     }
-    .top::before, .panel::before, .figure::before,
-    .top::after, .panel::after, .figure::after {
-      content: "";
-      position: absolute;
-      width: 8px;
-      height: 8px;
-      pointer-events: none;
-      border-color: rgba(120, 230, 245, 0.85);
-      border-style: solid;
-    }
-    .top::before, .panel::before, .figure::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
-    .top::after, .panel::after, .figure::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; }
-    .top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      padding: 8px 14px;
-    }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 12px 14px 0; padding: 8px 14px; }
     .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    h1 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: 0.22em;
-    }
+    h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.22em; }
     .pipe { color: var(--faint); }
-    .summary {
-      margin: 0;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .summary.ok { color: var(--cyan); }
-    .summary.warn { color: var(--warn); }
-    .summary.bad { color: var(--bad); }
+    .summary { margin: 0; letter-spacing: 0.16em; text-transform: uppercase; font-size: 12px; color: var(--muted); }
+    .summary.ok, .num.ok, .state.ok { color: var(--cyan); }
+    .summary.warn, .num.warn, .state.warn { color: var(--warn); }
+    .summary.bad, .num.bad, .state.bad { color: var(--bad); }
+    .summary.idle, .num.idle, .state.idle { color: var(--idle); }
     .clock { margin: 0; text-align: right; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
     .clock strong { display: block; color: var(--ink); font-size: 16px; font-weight: 560; letter-spacing: 0.04em; }
-    .stage {
-      min-height: 0;
-      display: grid;
-      grid-template-columns: 280px minmax(0, 1fr) 320px;
-      gap: 10px;
-    }
-    .panel { min-height: 0; overflow: auto; padding: 10px 12px 12px; }
-    .panel h2, .figure h2 {
-      margin: 0 0 10px;
-      padding-bottom: 7px;
-      border-bottom: 1px solid rgba(80, 214, 232, 0.18);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: #9ad4e2;
-    }
-    #meters { display: flex; flex-direction: column; gap: 0; }
-    .meter { padding: 10px 0 12px; border-bottom: 1px solid rgba(80, 214, 232, 0.12); }
-    .meter:last-child { border-bottom: 0; padding-bottom: 0; }
-    .meter-top, .stat, .row, .event {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 10px;
-    }
-    .meter-name { letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; color: var(--muted); }
-    .meter-state { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-    .meter-state.ok, .state.ok, .tag.ok { color: var(--cyan); }
-    .meter-state.warn, .state.warn, .tag.warn, .summary.warn { color: var(--warn); }
-    .meter-state.bad, .state.bad, .tag.bad { color: var(--bad); }
-    .meter-state.idle, .state.idle, .tag.idle { color: var(--idle); }
-    .track { margin-top: 8px; height: 4px; background: rgba(80, 214, 232, 0.12); }
-    .fill { height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 8px rgba(62, 224, 240, 0.8); }
-    .fill.warn { background: var(--warn); box-shadow: 0 0 8px rgba(255, 154, 60, 0.7); }
-    .fill.bad { background: var(--bad); box-shadow: 0 0 8px rgba(255, 90, 74, 0.7); }
-    .host, .hint, .warning, .meta, .empty {
-      margin: 6px 0 0;
-      color: var(--faint);
-      font-size: 11px;
-    }
-    .warning { color: var(--warn); }
-    .stats { margin-top: 8px; }
-    .stat { padding: 3px 0; color: var(--muted); font-size: 12px; }
-    .stat b, .figure .num { color: var(--ink); font-weight: 560; }
-    .center { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
-    .figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-    .figure { padding: 10px 12px 12px; }
-    .figure .num {
-      margin: 4px 0 0;
-      font-size: 40px;
-      line-height: 1;
-      letter-spacing: -0.03em;
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-    }
-    .figure .num.ok { color: var(--cyan); }
-    .figure .num.warn { color: var(--warn); }
-    .figure .num.bad { color: var(--bad); }
-    .figure .num.idle { color: var(--idle); }
-    .unit { margin: 6px 0 0; color: var(--faint); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
-    .lists { min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-    .lists .panel { display: flex; flex-direction: column; }
-    .rows { min-height: 0; overflow: auto; }
-    .group-title {
-      margin: 12px 0 0;
-      font-size: 10px;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: var(--faint);
-    }
-    .row { padding: 7px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
-    .nm { min-width: 0; overflow-wrap: anywhere; }
-    .state { flex: none; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
-    .events { min-height: 0; }
-    .event {
-      padding: 7px 0;
-      border-top: 1px solid rgba(80, 214, 232, 0.12);
-      font-size: 12px;
-    }
-    .event .who { min-width: 0; }
-    .src { color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-    .tag { flex: none; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
-    footer {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      color: var(--faint);
-      font-size: 10px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-    }
-    @media (max-width: 1100px) {
+    .body { min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); margin: 10px 14px; border: 1px solid var(--line); background: rgba(4, 12, 20, 0.65); }
+    nav { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    nav a { color: var(--muted); text-decoration: none; letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; padding: 8px 10px; border: 1px solid transparent; }
+    nav a.on { color: var(--cyan); border-color: var(--line); background: rgba(62, 224, 240, 0.06); }
+    main { min-height: 0; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; }
+    .panel, .figure { padding: 10px 12px 12px; }
+    .panel h2, .figure h2 { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid rgba(80, 214, 232, 0.18); font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #9ad4e2; }
+    .figures, .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+    .num { margin: 4px 0 0; font-size: 36px; line-height: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .unit, .host, .hint, .empty, .meta, .notice { margin: 6px 0 0; color: var(--faint); font-size: 11px; }
+    .warning { margin: 8px 0 0; color: var(--warn); font-size: 12px; }
+    .row, .stat, .conn { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .nm { overflow-wrap: anywhere; }
+    .state, .secret { flex: none; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .secret { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.04em; text-transform: none; color: var(--muted); }
+    form { display: grid; gap: 8px; margin-top: 8px; }
+    label { display: grid; gap: 4px; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+    input, select, button { font: inherit; color: var(--ink); background: #071018; border: 1px solid var(--line); padding: 7px 8px; }
+    button { letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; cursor: pointer; }
+    button.ghost { background: transparent; color: var(--muted); }
+    .error { color: var(--bad); font-size: 12px; min-height: 1em; }
+    footer { display: flex; justify-content: space-between; gap: 12px; padding: 0 14px 10px; color: var(--faint); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+    @media (max-width: 860px) {
       .shell { height: auto; }
-      .stage, .figures, .lists { grid-template-columns: 1fr; }
-      .figure .num { font-size: 32px; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .fill { box-shadow: none; }
+      .body { grid-template-columns: 1fr; }
+      nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+      nav a { flex: none; }
+      .num { font-size: 28px; }
     }
   </style>
 </head>
@@ -197,22 +90,19 @@
       </div>
       <p class="clock"><strong id="clock">–:–</strong><span id="ago"></span></p>
     </header>
-    <div class="stage">
-      <section class="panel" id="meters" aria-label="System status">
-        <h2>System status</h2>
-        <p class="empty">Reading UniFi, OPNsense, and UNAS…</p>
-      </section>
-      <div class="center">
-        <div class="figures" id="figures"></div>
-        <div class="lists" id="lists"></div>
-      </div>
-      <section class="panel events" id="events" aria-label="Conditions">
-        <h2>Conditions</h2>
-        <p class="empty">Waiting for the first reading.</p>
-      </section>
+    <div class="body">
+      <nav>
+        <a href="/security">Security</a>
+        <a href="/switching">Switching</a>
+        <a href="/wireless">Wireless</a>
+        <a href="/dns">DNS</a>
+        <a href="/storage">Storage</a>
+        <a href="/admin">Admin</a>
+      </nav>
+      <main id="page"></main>
     </div>
     <footer>
-      <span>Read only. Credentials stay in the container.</span>
+      <span>Read only, except Admin. Credentials stay on this host.</span>
       <span id="fresh"></span>
     </footer>
   </div>
@@ -221,11 +111,9 @@
     const clock = document.querySelector("#clock");
     const ago = document.querySelector("#ago");
     const fresh = document.querySelector("#fresh");
-    const meters = document.querySelector("#meters");
-    const figures = document.querySelector("#figures");
-    const lists = document.querySelector("#lists");
-    const events = document.querySelector("#events");
+    const page = document.querySelector("#page");
     let updated = null;
+    let adminReady = false;
 
     function el(tag, attrs, children) {
       const node = document.createElement(tag);
@@ -238,168 +126,237 @@
     }
 
     function tickClock() {
-      const now = new Date();
-      clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      clock.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       if (!updated) return;
       const seconds = Math.max(0, Math.round((Date.now() - updated) / 1000));
       ago.textContent = seconds < 5 ? "updated just now" : seconds < 60 ? "updated " + seconds + "s ago" : "updated " + Math.round(seconds / 60) + "m ago";
     }
 
-    function numberIn(text) {
-      const match = String(text ?? "").match(/-?\d+(?:\.\d+)?/);
-      return match ? Number(match[0]) : null;
+    function markNav() {
+      document.querySelectorAll("nav a").forEach((link) => {
+        const on = link.getAttribute("href") === location.pathname;
+        link.classList.toggle("on", on);
+        if (on) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
     }
 
-    function realMeter(src) {
-      if (src.unit && src.unit.includes("%")) {
-        const value = numberIn(src.headline);
-        if (value != null && src.headline !== "–") {
-          return { pct: Math.max(0, Math.min(100, value)), caption: src.headline + "%" };
-        }
-      }
-      for (const stat of src.stats || []) {
-        const ratio = String(stat.value).match(/(\d+)\s*\/\s*(\d+)/);
-        if (ratio && Number(ratio[2]) > 0 && /device/i.test(stat.label)) {
-          return {
-            pct: Math.max(0, Math.min(100, (Number(ratio[1]) / Number(ratio[2])) * 100)),
-            caption: stat.value,
-          };
-        }
-      }
-      const cpu = (src.stats || []).find((stat) => stat.label === "CPU");
-      const cpuValue = cpu ? numberIn(cpu.value) : null;
-      if (cpuValue != null) return { pct: Math.max(0, Math.min(100, cpuValue)), caption: "CPU " + cpu.value };
-      return null;
+    function group(src, title) {
+      return ((src && src.groups) || []).find((item) => item.title === title) || { rows: [] };
     }
 
-    function meter(src) {
-      const known = realMeter(src);
-      const width = known ? known.pct : (src.configured && src.tone !== "idle" ? 100 : 0);
-      return {
-        width,
-        caption: known ? known.caption : src.status_label,
-        tone: src.configured ? src.tone : "idle",
-      };
+    function stat(src, label) {
+      const found = ((src && src.stats) || []).find((item) => item.label === label);
+      return found ? found.value : "";
     }
 
-    function conditions(sources) {
-      const rows = [];
-      for (const src of Object.values(sources)) {
-        if (!src.configured) {
-          rows.push({ tone: "idle", source: src.product, text: "Not configured", state: "Waiting" });
-          continue;
-        }
-        if (!src.ok) {
-          rows.push({ tone: "bad", source: src.product, text: src.hint || src.status_label, state: "Unreachable" });
-        } else if (src.tone === "warn" || src.tone === "bad") {
-          rows.push({ tone: src.tone, source: src.product, text: src.status_label, state: src.status_label });
-        }
-        if (src.warning) rows.push({ tone: "warn", source: src.product, text: src.warning, state: "Partial" });
-        for (const group of src.groups || []) {
-          for (const row of group.rows || []) {
-            if (row.tone !== "bad" && row.tone !== "warn") continue;
-            const detail = row.meta ? row.name + " · " + row.meta : row.name;
-            rows.push({ tone: row.tone, source: src.product, text: detail, state: row.state || group.title });
-          }
-        }
-      }
-      const trouble = rows.filter((row) => row.tone === "bad" || row.tone === "warn");
-      if (!trouble.length && Object.values(sources).every((src) => src.configured && src.ok)) {
-        return [{ tone: "ok", source: "Hearth", text: "No offline devices, down gateways, or unhealthy disks", state: "Clear" }];
-      }
-      return rows;
+    function toneOf(src) {
+      return src && src.configured ? src.tone : "idle";
     }
 
-    function renderMeters(sources) {
-      const head = el("h2", {}, ["System status"]);
-      const body = [head];
-      for (const key of ["unifi", "opnsense", "unas"]) {
-        const src = sources[key];
-        const bar = meter(src);
-        const block = el("div", { class: "meter" }, [
-          el("div", { class: "meter-top" }, [
-            el("span", { class: "meter-name" }, [src.product]),
-            el("span", { class: "meter-state " + bar.tone }, [bar.caption]),
+    function figure(title, value, tone, unit) {
+      return el("article", { class: "figure" }, [
+        el("h2", {}, [title]),
+        el("p", { class: "num " + tone }, [value || "–"]),
+        unit ? el("p", { class: "unit" }, [unit]) : "",
+      ]);
+    }
+
+    function statGrid(src) {
+      const box = el("div", { class: "stats" });
+      for (const item of (src && src.stats) || []) {
+        box.append(el("div", { class: "stat" }, [el("span", {}, [item.label]), el("b", {}, [item.value])]));
+      }
+      return box;
+    }
+
+    function listPanel(title, rows, empty) {
+      const panel = el("section", { class: "panel" }, [el("h2", {}, [title])]);
+      if (!rows.length) panel.append(el("p", { class: "empty" }, [empty]));
+      for (const row of rows) {
+        panel.append(el("div", { class: "row" }, [
+          el("div", {}, [
+            el("div", { class: "nm" }, [row.name]),
+            row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
           ]),
-          el("div", { class: "track" }, [
-            el("div", { class: "fill " + bar.tone, style: "width:" + bar.width + "%" }),
-          ]),
-        ]);
-        if (src.host) block.append(el("p", { class: "host" }, [src.host]));
-        if (src.hint) block.append(el("p", { class: "hint" }, [src.hint]));
-        if (src.warning) block.append(el("p", { class: "warning" }, [src.warning]));
-        if (src.stats && src.stats.length) {
-          const box = el("div", { class: "stats" });
-          for (const stat of src.stats) {
-            box.append(el("div", { class: "stat" }, [el("span", {}, [stat.label]), el("b", {}, [stat.value])]));
-          }
-          block.append(box);
-        }
-        body.push(block);
-      }
-      meters.replaceChildren(...body);
-    }
-
-    function renderFigures(sources) {
-      figures.replaceChildren();
-      for (const key of ["unifi", "opnsense", "unas"]) {
-        const src = sources[key];
-        figures.append(el("article", { class: "figure" }, [
-          el("h2", {}, [src.kicker]),
-          el("p", { class: "num " + (src.configured ? src.tone : "idle") }, [src.headline]),
-          el("p", { class: "unit" }, [src.product + " · " + src.unit]),
+          el("div", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
         ]));
       }
-    }
-
-    function renderList(title, groups) {
-      const panel = el("section", { class: "panel" }, [el("h2", {}, [title])]);
-      const body = el("div", { class: "rows" });
-      const present = (groups || []).filter((group) => group.rows && group.rows.length);
-      if (!present.length) {
-        body.append(el("p", { class: "empty" }, ["Nothing reported"]));
-      }
-      present.forEach((group, index) => {
-        if (present.length > 1) body.append(el("p", { class: "group-title" }, [group.title]));
-        for (const row of group.rows) {
-          body.append(el("div", { class: "row" }, [
-            el("div", { class: "who" }, [
-              el("div", { class: "nm" }, [row.name]),
-              row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
-            ]),
-            el("div", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
-          ]));
-        }
-        if (index === 0 && present.length === 1) return;
-      });
-      panel.append(body);
       return panel;
     }
 
-    function renderLists(sources) {
-      const unifi = sources.unifi.groups || [];
-      const firewall = sources.opnsense.groups || [];
-      const storage = sources.unas.groups || [];
-      lists.replaceChildren(
-        renderList("Devices", unifi),
-        renderList("Gateways", firewall),
-        renderList("Storage", storage),
-      );
+    function idlePanel(src, title) {
+      const panel = el("section", { class: "panel" }, [
+        el("h2", {}, [title]),
+        el("p", { class: "state " + toneOf(src) }, [src.status_label || "Not set"]),
+      ]);
+      if (src.host) panel.append(el("p", { class: "host" }, [src.host]));
+      if (src.hint) panel.append(el("p", { class: "hint" }, [src.hint]));
+      if (src.warning) panel.append(el("p", { class: "warning" }, [src.warning]));
+      return panel;
     }
 
-    function renderEvents(sources) {
-      const head = el("h2", {}, ["Conditions"]);
-      const body = [head];
-      for (const row of conditions(sources)) {
-        body.push(el("div", { class: "event" }, [
-          el("div", { class: "who" }, [
-            el("div", { class: "src" }, [row.source]),
-            el("div", { class: "nm" }, [row.text]),
+    function renderSecurity(data) {
+      const src = data.sources.opnsense;
+      if (!src.configured || !src.ok) return idlePanel(src, "Security · OPNsense");
+      const wrap = el("div", {});
+      wrap.append(figure("Gateway", src.headline, src.tone, src.unit));
+      const detail = el("section", { class: "panel" }, [el("h2", {}, ["Firewall"])]);
+      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
+      detail.append(statGrid(src));
+      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
+      wrap.append(detail);
+      const gateways = (src.groups && src.groups[0] && src.groups[0].rows) || [];
+      wrap.append(listPanel("Gateways", gateways, "No gateways reported"));
+      return wrap;
+    }
+
+    function renderSwitching(data) {
+      const src = data.sources.unifi;
+      if (!src.configured) return idlePanel(src, "Switching · UniFi");
+      const rows = group(src, "Switches").rows;
+      const online = rows.filter((row) => row.tone === "ok").length;
+      const wrap = el("div", {});
+      if (!src.ok) wrap.append(idlePanel(src, "Switching · UniFi"));
+      wrap.append(figure("Switches", src.ok ? String(online) + "/" + String(rows.length) : "–", toneOf(src), "online"));
+      wrap.append(listPanel("Switches", rows, src.ok ? "No UniFi switches reported" : "Waiting for the controller"));
+      return wrap;
+    }
+
+    function renderWireless(data) {
+      const src = data.sources.unifi;
+      if (!src.configured) return idlePanel(src, "Wireless · UniFi");
+      const wrap = el("div", {});
+      if (!src.ok) wrap.append(idlePanel(src, "Wireless · UniFi"));
+      const wireless = stat(src, "Wireless");
+      const wired = stat(src, "Wired");
+      wrap.append(figure("Wireless clients", wireless || (src.ok ? "0" : "–"), toneOf(src), wired ? "wired " + wired : "clients"));
+      wrap.append(listPanel("Access points", group(src, "Access points").rows, src.ok ? "No access points reported" : "Waiting for the controller"));
+      return wrap;
+    }
+
+    function renderDns(data) {
+      const src = data.sources.dns;
+      const panel = el("section", { class: "panel" }, [
+        el("h2", {}, ["DNS · Unbound"]),
+        el("p", { class: "num " + toneOf(src) }, [src.headline && src.headline !== "–" ? src.headline : src.status_label]),
+      ]);
+      if (src.host) panel.append(el("p", { class: "host" }, [src.host]));
+      if ((src.stats || []).length) panel.append(statGrid(src));
+      if (src.hint) panel.append(el("p", { class: "hint" }, [src.hint]));
+      if (src.warning) panel.append(el("p", { class: "warning" }, [src.warning]));
+      return panel;
+    }
+
+    function renderStorage(data) {
+      const src = data.sources.unas;
+      if (!src.configured || !src.ok) return idlePanel(src, "Storage · UNAS Pro");
+      const wrap = el("div", {});
+      wrap.append(figure("Pool", src.headline, src.tone, src.unit));
+      const detail = el("section", { class: "panel" }, [el("h2", {}, ["UNAS Pro"])]);
+      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
+      detail.append(statGrid(src));
+      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
+      wrap.append(detail);
+      for (const item of src.groups || []) wrap.append(listPanel(item.title, item.rows, "Nothing reported"));
+      return wrap;
+    }
+
+    const PAGES = {
+      "/security": renderSecurity,
+      "/switching": renderSwitching,
+      "/wireless": renderWireless,
+      "/dns": renderDns,
+      "/storage": renderStorage,
+    };
+
+    function field(name, label, type) {
+      return el("label", { "data-field": name }, [label, el("input", { name, type: type || "text", autocomplete: "off" })]);
+    }
+
+    async function loadAdmin() {
+      const response = await fetch("/api/admin", { cache: "no-store" });
+      const data = await response.json();
+      const list = document.querySelector("#connections");
+      const notice = document.querySelector("#notice");
+      if (!list) return;
+      notice.textContent = data.notice;
+      list.replaceChildren(el("h2", {}, ["Connections"]));
+      for (const item of data.connections) {
+        const row = el("div", { class: "conn" }, [
+          el("div", {}, [
+            el("div", { class: "nm" }, [item.label]),
+            el("div", { class: "meta" }, [item.host || "not set"]),
           ]),
-          el("div", { class: "tag " + row.tone }, [row.state]),
-        ]));
+          el("div", { class: "secret" }, [item.secret]),
+          el("button", { class: "ghost", type: "button", "data-remove": item.app }, ["Remove"]),
+        ]);
+        list.append(row);
       }
-      events.replaceChildren(...body);
+      list.querySelectorAll("[data-remove]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          await fetch("/api/admin/" + button.getAttribute("data-remove"), { method: "DELETE" });
+          await loadAdmin();
+        });
+      });
+    }
+
+    function renderAdmin() {
+      const form = el("form", {}, [
+        el("h2", {}, ["Add or update"]),
+        el("label", {}, ["App", el("select", { name: "app" }, [
+          el("option", { value: "unifi" }, ["UniFi"]),
+          el("option", { value: "opnsense" }, ["OPNsense"]),
+          el("option", { value: "unas" }, ["UNAS Pro"]),
+        ])]),
+        field("url", "URL"),
+        field("site", "Site"),
+        field("api_key", "API key", "password"),
+        field("key", "API key", "password"),
+        field("secret", "API secret", "password"),
+        field("user", "Username"),
+        field("password", "Password", "password"),
+        el("p", { class: "error", id: "form-error" }),
+        el("button", { type: "submit" }, ["Save connection"]),
+      ]);
+      const panel = el("section", { class: "panel" }, [
+        el("p", { class: "notice", id: "notice" }, ["Anyone who can open this port can change these keys."]),
+        el("div", { id: "connections" }),
+        form,
+      ]);
+      page.replaceChildren(panel);
+      const show = () => {
+        const app = form.app.value;
+        for (const name of ["site", "api_key", "key", "secret", "user", "password"]) {
+          form.querySelector('[data-field="' + name + '"]').hidden = true;
+        }
+        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : ["site", "api_key", "user", "password"];
+        for (const name of visible) form.querySelector('[data-field="' + name + '"]').hidden = false;
+      };
+      form.app.addEventListener("change", show);
+      show();
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const app = form.app.value;
+        const body = { url: form.url.value };
+        for (const input of form.querySelectorAll("input")) {
+          if (!input.closest("label").hidden) body[input.name] = input.value;
+        }
+        const response = await fetch("/api/admin/" + app, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const payload = await response.json();
+        document.querySelector("#form-error").textContent = response.ok ? "" : (payload.error || "Could not save");
+        if (response.ok) {
+          form.reset();
+          form.app.value = app;
+          show();
+          await loadAdmin();
+        }
+      });
+      loadAdmin();
     }
 
     function render(data) {
@@ -407,10 +364,18 @@
       summary.className = "summary " + data.summary.tone;
       updated = new Date(data.updated).getTime();
       fresh.textContent = "Collected " + new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      renderMeters(data.sources);
-      renderFigures(data.sources);
-      renderLists(data.sources);
-      renderEvents(data.sources);
+      markNav();
+      if (location.pathname === "/admin") {
+        if (!adminReady) {
+          renderAdmin();
+          adminReady = true;
+        }
+        tickClock();
+        return;
+      }
+      adminReady = false;
+      const draw = PAGES[location.pathname] || renderSecurity;
+      page.replaceChildren(draw(data));
       tickClock();
     }
 
@@ -425,6 +390,7 @@
       }
     }
 
+    markNav();
     setInterval(tickClock, 1000);
     tickClock();
     load();
