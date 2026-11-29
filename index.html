@@ -58,7 +58,15 @@
     .heroes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
     .heroes .figure { padding: 8px 10px 10px; }
     .heroes .num { font-size: clamp(22px, 2.2vw, 32px); }
-    .heroes .figure.emph .num { font-size: clamp(28px, 2.8vw, 40px); }
+    .heroes .figure.emph .num, .heroes .read.emph .num { font-size: clamp(28px, 2.8vw, 40px); }
+    .heroes .hero-card { padding: 10px 0 12px; }
+    .hero-row { display: flex; align-items: stretch; }
+    .hero-row .read { flex: 1 1 0; min-width: 0; padding: 0 12px; }
+    .hero-row .read + .read { box-shadow: inset 1px 0 0 rgba(80, 214, 232, 0.28); }
+    .hero-card .unit { overflow-wrap: anywhere; }
+    .heroes.compact .figure { padding: 6px 10px 8px; }
+    .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
+    .heroes.compact h2 { margin-bottom: 4px; }
     .meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
     .meter { display: grid; gap: 6px; align-content: start; }
     .meter h2 { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
@@ -79,6 +87,42 @@
     .row.pass .state { color: var(--cyan); }
     .row.block .state { color: var(--warn); }
     .sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+    .span-all { grid-column: 1 / -1; }
+    .sections.fit { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(280px, 1fr) auto; }
+    .topology { min-height: 0; display: flex; flex-direction: column; }
+    .topology .topo { width: 100%; flex: 1; min-height: 240px; }
+    .wireless-board { flex: none; min-height: auto; }
+    .wireless-board > * { flex-shrink: 0; }
+    .wireless-map { overflow: visible; min-height: 420px; }
+    .wireless-map .topo { flex: none; width: 100%; min-width: 0; height: auto; min-height: 380px; display: block; }
+    .throughput-hero .spark { width: 100%; height: 248px; }
+    .throughput-hero .meter-top { border-bottom: 1px solid rgba(80, 214, 232, 0.18); padding-bottom: 7px; margin-bottom: 4px; }
+    .throughput-hero h2 { border: 0; margin: 0; padding: 0; }
+    .throughput-hero .legend { font-size: 13px; letter-spacing: 0.06em; }
+    .experience .exp-bar { display: flex; height: 16px; gap: 4px; margin-top: 2px; }
+    .experience .exp-bar i { display: block; min-width: 8px; }
+    .experience .exp-bar .excellent { background: var(--cyan); }
+    .experience .exp-bar .good { background: #9ad4e2; }
+    .experience .exp-bar .fair { background: var(--warn); }
+    .experience .exp-bar .poor { background: var(--bad); }
+    .exp-key { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0 0; }
+    .exp-key span { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .exp-key b { display: block; color: var(--ink); font-size: 20px; font-weight: 560; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-bottom: 2px; }
+    .exp-key .excellent b { color: var(--cyan); }
+    .exp-key .good b { color: #9ad4e2; }
+    .exp-key .fair b { color: var(--warn); }
+    .exp-key .poor b { color: var(--bad); }
+    .quiet h2 { color: var(--muted); }
+    .quiet .state { font-size: 10px; }
+    .wireless-lists { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr); }
+    .ports { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+    .ports i { width: 7px; height: 16px; background: rgba(80, 214, 232, 0.16); }
+    .ports i.on { background: var(--cyan); }
+    .port-block { padding: 8px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .ap-block { padding: 8px 0 2px; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .ap-block:first-child { border-top: 0; padding-top: 0; }
+    .ap-block .host, .ap-block .meta { margin-top: 3px; }
+    .signal { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
     .sections > .column { min-height: auto; overflow: visible; }
     .sections > .column .rows { overflow: visible; min-height: auto; }
     .sections .row > div:first-child { min-width: 0; }
@@ -109,9 +153,14 @@
       .body { grid-template-columns: 1fr; }
       nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       nav a { flex: none; }
-      .num, .heroes .num, .heroes .figure.emph .num { font-size: 26px; }
+      .num, .heroes .num, .heroes .figure.emph .num, .heroes .read.emph .num { font-size: 26px; }
+      .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
       .board { flex: none; height: auto; }
-      .heroes, .meters, .sections { grid-template-columns: 1fr; }
+      .heroes, .meters, .sections, .wireless-lists { grid-template-columns: 1fr; }
+      .sections.fit { grid-template-rows: none; flex: none; }
+      .topology .topo { height: 420px; flex: none; }
+      .wireless-map { min-height: 0; }
+      .wireless-map .topo { height: auto; min-height: 320px; }
       .column { overflow: visible; }
       .column .rows { overflow: visible; }
     }
@@ -182,11 +231,6 @@
       return ((src && src.groups) || []).find((item) => item.title === title) || { rows: [] };
     }
 
-    function stat(src, label) {
-      const found = ((src && src.stats) || []).find((item) => item.label === label);
-      return found ? found.value : "";
-    }
-
     function toneOf(src) {
       return src && src.configured ? src.tone : "idle";
     }
@@ -197,6 +241,43 @@
         el("p", { class: "num " + tone }, [value || "–"]),
         unit ? el("p", { class: "unit" }, [unit]) : "",
       ]);
+    }
+
+    function reading(title, value, tone, unit, emphasis) {
+      return el("div", { class: "read" + (emphasis ? " emph" : "") }, [
+        el("h2", {}, [title]),
+        el("p", { class: "num " + (tone || "idle") }, [value || "–"]),
+        unit ? el("p", { class: "unit" }, [unit]) : "",
+      ]);
+    }
+
+    function heroCard(items) {
+      return el("article", { class: "figure hero-card", "aria-label": items.map((item) => item.label).join(", ") }, [
+        el("div", { class: "hero-row" }, items.map((item) => reading(item.label, item.value, item.tone || "ok", item.unit, item.emphasis))),
+      ]);
+    }
+
+    function securityHeroes(figures) {
+      const groups = [
+        ["Gateways", "CPU", "Memory"],
+        ["Disk", "Uptime", "Load"],
+        ["States", "HA"],
+      ];
+      const used = new Set();
+      const bundled = groups.map((labels) => {
+        const items = [];
+        for (const label of labels) {
+          const item = figures.find((row) => row.label === label);
+          if (!item) continue;
+          used.add(item.label);
+          items.push(item);
+        }
+        return items;
+      });
+      for (const item of figures) {
+        if (!used.has(item.label)) bundled[0].push(item);
+      }
+      return bundled.filter((items) => items.length).map(heroCard);
     }
 
     function fillPanel(title, rows, empty, notes, warning, extra, paint) {
@@ -254,11 +335,23 @@
       return series.slice(start);
     }
 
-    function trendChart(series, yMax, label) {
-      const w = 320;
-      const h = 112;
-      const padX = 8;
-      const padY = 12;
+    function linePath(points) {
+      const n = (v) => v.toFixed(1);
+      if (!points.length) return "";
+      let d = "M " + n(points[0].x) + " " + n(points[0].y);
+      for (let i = 1; i < points.length; i++) d += " L " + n(points[i].x) + " " + n(points[i].y);
+      return d;
+    }
+
+    function trendChart(series, yMax, label, box) {
+      const wide = box && box.w;
+      const w = wide ? box.w : 320;
+      const h = box && box.h ? box.h : 112;
+      const padX = wide ? 16 : 8;
+      const padY = wide ? 18 : 12;
+      const lone = wide ? 5 : 3.5;
+      const halo = wide ? 14 : 9;
+      const endDot = wide ? 4.2 : 3.2;
       const drawn = series.map((item) => plotted(item.values));
       const count = Math.max(1, ...drawn.map((values) => values.length));
       const peak = yMax > 0 ? yMax : 1;
@@ -286,11 +379,11 @@
         const color = run.spec.color;
         if (run.points.length === 1) {
           const point = run.points[0];
-          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: 9, fill: color, "fill-opacity": 0.18 }));
-          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: 3.5, fill: color }));
+          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: halo, fill: color, "fill-opacity": 0.18 }));
+          strokes.push(svg("circle", { cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: lone, fill: color }));
           return;
         }
-        const d = smoothPath(run.points);
+        const d = box && box.straight ? linePath(run.points) : smoothPath(run.points);
         const last = run.points[run.points.length - 1];
         const first = run.points[0];
         if (run.spec.fill) {
@@ -304,7 +397,7 @@
         }
         strokes.push(svg("path", { d: d, fill: "none", stroke: color, "stroke-width": 7, "stroke-opacity": 0.14, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
         strokes.push(svg("path", { d: d, class: "line", fill: "none", stroke: color, "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
-        strokes.push(svg("circle", { cx: last.x.toFixed(1), cy: last.y.toFixed(1), r: 3.2, fill: color }));
+        strokes.push(svg("circle", { cx: last.x.toFixed(1), cy: last.y.toFixed(1), r: endDot, fill: color }));
       });
       const nodes = [];
       if (defs.length) nodes.push(svg("defs", {}, defs));
@@ -424,7 +517,7 @@
       const heroes = el("div", { class: "heroes" });
       const figures = src.figures || [];
       if (!figures.length) heroes.append(figure("Gateway", src.headline, src.tone, src.unit));
-      for (const item of figures) heroes.append(figure(item.label, item.value, item.tone || "ok", item.unit, item.emphasis));
+      else securityHeroes(figures).forEach((card) => heroes.append(card));
       board.append(heroes);
       const charts = src.charts || {};
       const meters = el("div", { class: "meters" });
@@ -447,28 +540,618 @@
       return board;
     }
 
+    function clipText(text, max) {
+      text = String(text || "");
+      if (text.length <= max) return text;
+      return text.slice(0, Math.max(1, max - 1)) + "…";
+    }
+
+    function toneColor(tone) {
+      if (tone === "bad") return "#ff5a4a";
+      if (tone === "warn") return "#ff9a3c";
+      if (tone === "ok") return "#3ee0f0";
+      return "#5d7682";
+    }
+
+    function nodeWidth(node) {
+      const ports = (node.strip || []).length;
+      const note = String(node.uplink_note || "");
+      const name = String(node.name || "");
+      const noteW = note ? Math.min(340, 28 + note.length * 5.7) : 0;
+      const nameW = 28 + name.length * 7.2 + 72;
+      return Math.max(200, 22 + ports * 9, noteW, nameW);
+    }
+
+    function topologyLabel(sw) {
+      const nodes = sw.nodes || [];
+      const edges = sw.edges || [];
+      if (!nodes.length) return "No switches";
+      const byId = new Map(nodes.map((node) => [node.id, node.name]));
+      return nodes.map((node) => {
+        const kids = edges.filter((edge) => edge.from === node.id).map((edge) => byId.get(edge.to) || "switch");
+        if (kids.length) return node.name + " feeds " + kids.join(", ");
+        return node.name + (node.uplink_note ? ": " + node.uplink_note : "");
+      }).join(". ");
+    }
+
+    function topologySvg(sw) {
+      const nodes = sw.nodes || [];
+      const edges = sw.edges || [];
+      if (!nodes.length) return el("p", { class: "empty" }, ["No UniFi switches reported"]);
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const children = new Map(nodes.map((node) => [node.id, []]));
+      const childIds = new Set();
+      edges.forEach((edge) => {
+        if (!byId.has(edge.from) || !byId.has(edge.to) || edge.from === edge.to) return;
+        children.get(edge.from).push(edge.to);
+        childIds.add(edge.to);
+      });
+      children.forEach((kids) => kids.sort((a, b) => String(byId.get(a).name).localeCompare(String(byId.get(b).name))));
+      const roots = nodes.filter((node) => !childIds.has(node.id)).map((node) => node.id);
+      roots.sort((a, b) => {
+        const rank = (id) => (children.get(id).length ? 0 : 1);
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        return String(byId.get(a).name).localeCompare(String(byId.get(b).name));
+      });
+      const widthOf = new Map();
+      const gap = 36;
+      const rowH = 168;
+      const nodeH = 112;
+      function subtree(id) {
+        if (widthOf.has(id)) return widthOf.get(id);
+        const kids = children.get(id) || [];
+        const own = nodeWidth(byId.get(id));
+        if (!kids.length) {
+          widthOf.set(id, own);
+          return own;
+        }
+        const inner = kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1);
+        const width = Math.max(own, inner);
+        widthOf.set(id, width);
+        return width;
+      }
+      const pos = new Map();
+      function place(id, left, depth) {
+        const kids = children.get(id) || [];
+        const own = nodeWidth(byId.get(id));
+        const sub = subtree(id);
+        const kidsWidth = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
+        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: nodeH });
+        let cursor = left + Math.max(0, (sub - kidsWidth) / 2);
+        kids.forEach((kid) => {
+          place(kid, cursor, depth + 1);
+          cursor += subtree(kid) + gap;
+        });
+      }
+      let left = 0;
+      roots.forEach((id) => {
+        subtree(id);
+        place(id, left, 0);
+        left += subtree(id) + gap;
+      });
+      nodes.forEach((node) => {
+        if (pos.has(node.id)) return;
+        const own = nodeWidth(node);
+        pos.set(node.id, { x: left, y: 0, w: own, h: nodeH });
+        left += own + gap;
+      });
+      let maxX = 0;
+      let maxY = 0;
+      pos.forEach((item) => {
+        maxX = Math.max(maxX, item.x + item.w);
+        maxY = Math.max(maxY, item.y + item.h);
+      });
+      const pad = 18;
+      const parts = [];
+      edges.forEach((edge) => {
+        const parent = pos.get(edge.from);
+        const childBox = pos.get(edge.to);
+        if (!parent || !childBox) return;
+        const x1 = pad + parent.x + parent.w / 2;
+        const y1 = pad + parent.y + parent.h;
+        const x2 = pad + childBox.x + childBox.w / 2;
+        const y2 = pad + childBox.y;
+        const mid = (y1 + y2) / 2;
+        const child = byId.get(edge.to);
+        let color = toneColor("ok");
+        if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
+        else if (edge.down) color = toneColor("warn");
+        parts.push(svg("path", {
+          d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1),
+          fill: "none",
+          stroke: color,
+          "stroke-width": 1.6,
+        }));
+        const bits = [];
+        if (edge.via === "last_uplink") bits.push("last");
+        if (edge.port) bits.push("port " + edge.port);
+        if (typeof edge.speed === "number") bits.push(edge.speed + " Mb/s");
+        if (bits.length) {
+          parts.push(svg("text", {
+            x: ((x1 + x2) / 2).toFixed(1),
+            y: (mid - 6).toFixed(1),
+            fill: "#7f9eab",
+            "font-size": 10,
+            "text-anchor": "middle",
+          }, [bits.join(" · ")]));
+        }
+      });
+      nodes.forEach((node) => {
+        const item = pos.get(node.id);
+        if (!item) return;
+        const x = pad + item.x;
+        const y = pad + item.y;
+        const color = toneColor(node.tone);
+        const group = [svg("rect", {
+          x: x.toFixed(1),
+          y: y.toFixed(1),
+          width: item.w.toFixed(1),
+          height: item.h.toFixed(1),
+          rx: 2,
+          fill: "#07121e",
+          stroke: color,
+          "stroke-width": node.tone === "ok" ? 1 : 1.6,
+        })];
+        group.push(svg("title", {}, [[node.name, node.model, node.state, node.uplink_note].filter(Boolean).join(" · ")]));
+        group.push(svg("text", { x: x + 10, y: y + 20, fill: "#e7f7fb", "font-size": 13 }, [clipText(node.name, 32)]));
+        group.push(svg("text", { x: x + item.w - 10, y: y + 20, fill: color, "font-size": 10, "text-anchor": "end" }, [node.state || ""]));
+        const model = node.model || (node.kind === "gateway" ? "Gateway" : "");
+        if (model) group.push(svg("text", { x: x + 10, y: y + 36, fill: "#7f9eab", "font-size": 10 }, [clipText(model, 36)]));
+        const stats = [];
+        if (typeof node.ports === "number") stats.push(node.ports_up + "/" + node.ports + " up");
+        if (typeof node.clients === "number") stats.push(node.clients + (node.clients === 1 ? " client" : " clients"));
+        if (stats.length) group.push(svg("text", { x: x + 10, y: y + 52, fill: "#9ad4e2", "font-size": 11 }, [stats.join(" · ")]));
+        (node.strip || []).forEach((up, index) => {
+          group.push(svg("rect", {
+            x: (x + 10 + index * 9).toFixed(1),
+            y: y + 62,
+            width: 6,
+            height: 12,
+            fill: up ? "#3ee0f0" : "rgba(80,214,232,0.18)",
+          }));
+        });
+        if (node.uplink_note) {
+          const maxChars = Math.max(16, Math.floor((item.w - 20) / 5.6));
+          group.push(svg("text", { x: x + 10, y: y + 96, fill: "#4e6c78", "font-size": 10 }, [clipText(node.uplink_note, maxChars)]));
+        }
+        parts.push(svg("g", {}, group));
+      });
+      return svg("svg", {
+        viewBox: "0 0 " + Math.max(320, Math.ceil(maxX + pad * 2)) + " " + Math.max(150, Math.ceil(maxY + pad * 2)),
+        class: "topo",
+        role: "img",
+        "aria-label": topologyLabel(sw),
+        "font-family": "Segoe UI, Avenir Next, sans-serif",
+      }, parts);
+    }
+
+    function portStrip(flags, label) {
+      const bar = el("div", { class: "ports", role: "img", "aria-label": label });
+      flags.forEach((up) => bar.append(el("i", up ? { class: "on" } : {})));
+      return bar;
+    }
+
+    function portPanel(rows) {
+      const body = el("div", { class: "rows" });
+      if (!rows.length) body.append(el("p", { class: "empty" }, ["No port tables"]));
+      for (const row of rows) {
+        const flags = row.strip || [];
+        const up = flags.filter(Boolean).length;
+        const label = flags.length ? up + " of " + flags.length + " ports up" : "No port table";
+        body.append(el("div", { class: "port-block" }, [
+          el("div", { class: "meter-top" }, [
+            el("span", { class: "nm" }, [row.name]),
+            el("span", { class: "state " + (row.tone || "idle") }, [flags.length ? up + "/" + flags.length : (row.state || "")]),
+          ]),
+          flags.length ? portStrip(flags, label) : el("p", { class: "empty" }, ["No port table"]),
+        ]));
+      }
+      return el("section", { class: "panel column" }, [
+        el("div", { class: "panel-head" }, [el("h2", {}, ["Ports"])]),
+        body,
+      ]);
+    }
+
+    function switchThroughput(chart) {
+      if (!chart) {
+        return el("section", { class: "panel meter" }, [
+          el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
+          el("p", { class: "empty" }, ["No byte counters on these switches"]),
+        ]);
+      }
+      const card = throughputCard(chart);
+      const note = el("p", { class: "host" }, ["Busiest switch, from byte counters"]);
+      const legend = card.querySelector(".legend");
+      if (legend) card.insertBefore(note, legend);
+      else card.append(note);
+      return card;
+    }
+
     function renderSwitching(data) {
       const src = data.sources.unifi;
-      if (!src.configured) return idlePanel(src, "Switching · UniFi");
-      const rows = group(src, "Switches").rows;
+      if (!src.configured || !src.ok) return idlePanel(src, "Switching · UniFi");
+      const sw = src.switching || {};
+      const rows = sw.rows || group(src, "Switches").rows;
+      const tone = sw.tone || "idle";
+      const board = el("div", { class: "board switch-board" });
+      const heroes = el("div", { class: "heroes" });
       const online = rows.filter((row) => row.tone === "ok").length;
-      const wrap = el("div", {});
-      if (!src.ok) wrap.append(idlePanel(src, "Switching · UniFi"));
-      wrap.append(figure("Switches", src.ok ? String(online) + "/" + String(rows.length) : "–", toneOf(src), "online"));
-      wrap.append(listPanel("Switches", rows, src.ok ? "No UniFi switches reported" : "Waiting for the controller"));
-      return wrap;
+      heroes.append(figure("Switches", rows.length ? String(online) + "/" + String(rows.length) : "0", rows.length ? tone : "idle", "online", true));
+      if (rows.length && sw.ports) heroes.append(figure("Ports up", String(sw.ports_up) + "/" + String(sw.ports), "ok", "ports"));
+      if (rows.length && typeof sw.clients === "number") heroes.append(figure("Clients", String(sw.clients), "ok", "on switches"));
+      board.append(heroes);
+      const sections = el("div", { class: "sections fit" });
+      sections.append(el("section", { class: "panel span-all topology" }, [
+        el("div", { class: "panel-head" }, [
+          el("h2", {}, ["Topology"]),
+          el("p", { class: "host" }, ["Uplink edges the controller reported"]),
+        ]),
+        topologySvg(sw),
+      ]));
+      sections.append(portPanel(rows));
+      sections.append(switchThroughput(sw.throughput));
+      sections.append(fillPanel("Switches", rows, "No UniFi switches reported"));
+      board.append(sections);
+      return board;
+    }
+
+    function placementWidth(node) {
+      const name = String(node.name || "");
+      const extra = typeof node.clients === "number"
+        ? node.clients + (node.clients === 1 ? " client" : " clients")
+        : String(node.model || "");
+      return Math.max(132, 20 + name.length * 7.4, extra ? 20 + extra.length * 6.4 : 0);
+    }
+
+    function deviceGlyph(kind, cx, cy, color) {
+      const parts = [svg("circle", { cx, cy, r: 22, fill: "#07121e", stroke: color, "stroke-width": 1.6 })];
+      if (kind === "switch") {
+        parts.push(svg("rect", { x: cx - 11, y: cy - 6, width: 22, height: 13, rx: 1.5, fill: "none", stroke: color, "stroke-width": 1.25 }));
+        for (let i = 0; i < 4; i++) {
+          parts.push(svg("rect", { x: cx - 8 + i * 4.4, y: cy - 2.4, width: 2.5, height: 5.2, fill: color, "fill-opacity": 0.9 }));
+        }
+        return parts;
+      }
+      parts.push(svg("circle", { cx, cy: cy + 6, r: 1.7, fill: color }));
+      [5.2, 8.6, 12].forEach((r) => {
+        const y = cy + 5;
+        parts.push(svg("path", {
+          d: "M " + (cx - r).toFixed(1) + " " + y.toFixed(1) + " A " + r + " " + r + " 0 0 1 " + (cx + r).toFixed(1) + " " + y.toFixed(1),
+          fill: "none",
+          stroke: color,
+          "stroke-width": 1.45,
+          "stroke-linecap": "round",
+        }));
+      });
+      return parts;
+    }
+
+    function placementLabel(wl) {
+      const nodes = wl.nodes || [];
+      const edges = wl.edges || [];
+      const aps = nodes.filter((node) => node.kind === "ap");
+      if (!aps.length) return "No access points";
+      const byId = new Map(nodes.map((node) => [node.id, node.name]));
+      return aps.map((node) => {
+        const edge = edges.find((item) => item.to === node.id);
+        if (!edge) return node.name + ": " + (node.note || "no uplink");
+        return (byId.get(edge.from) || "switch") + " feeds " + node.name;
+      }).join(". ");
+    }
+
+    function placementSvg(wl) {
+      const nodes = wl.nodes || [];
+      const edges = wl.edges || [];
+      if (!(nodes.filter((node) => node.kind === "ap")).length) return el("p", { class: "empty" }, ["No access points reported"]);
+      const byId = new Map(nodes.map((node) => [node.id, node]));
+      const children = new Map(nodes.map((node) => [node.id, []]));
+      const childIds = new Set();
+      edges.forEach((edge) => {
+        if (!byId.has(edge.from) || !byId.has(edge.to) || edge.from === edge.to) return;
+        children.get(edge.from).push(edge.to);
+        childIds.add(edge.to);
+      });
+      children.forEach((kids) => kids.sort((a, b) => String(byId.get(a).name).localeCompare(String(byId.get(b).name))));
+      const roots = nodes.filter((node) => !childIds.has(node.id)).map((node) => node.id);
+      roots.sort((a, b) => {
+        const rank = (id) => (children.get(id).length ? 0 : 1);
+        if (rank(a) !== rank(b)) return rank(a) - rank(b);
+        return String(byId.get(a).name).localeCompare(String(byId.get(b).name));
+      });
+      const widthOf = new Map();
+      const gap = 36;
+      const rowH = 180;
+      const nodeH = 108;
+      function subtree(id) {
+        if (widthOf.has(id)) return widthOf.get(id);
+        const kids = children.get(id) || [];
+        const own = placementWidth(byId.get(id));
+        if (!kids.length) {
+          widthOf.set(id, own);
+          return own;
+        }
+        const inner = kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1);
+        const width = Math.max(own, inner);
+        widthOf.set(id, width);
+        return width;
+      }
+      const pos = new Map();
+      function place(id, left, depth) {
+        const kids = children.get(id) || [];
+        const own = placementWidth(byId.get(id));
+        const sub = subtree(id);
+        const kidsWidth = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
+        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: nodeH });
+        let cursor = left + Math.max(0, (sub - kidsWidth) / 2);
+        kids.forEach((kid) => {
+          place(kid, cursor, depth + 1);
+          cursor += subtree(kid) + gap;
+        });
+      }
+      let left = 0;
+      roots.forEach((id) => {
+        subtree(id);
+        place(id, left, 0);
+        left += subtree(id) + gap;
+      });
+      nodes.forEach((node) => {
+        if (pos.has(node.id)) return;
+        const own = placementWidth(node);
+        pos.set(node.id, { x: left, y: 0, w: own, h: nodeH });
+        left += own + gap;
+      });
+      function shiftTree(id, dx) {
+        const item = pos.get(id);
+        if (!item) return;
+        item.x += dx;
+        (children.get(id) || []).forEach((kid) => shiftTree(kid, dx));
+      }
+      function spanOf(id) {
+        const item = pos.get(id);
+        let min = item.x;
+        let max = item.x + item.w;
+        (children.get(id) || []).forEach((kid) => {
+          const span = spanOf(kid);
+          min = Math.min(min, span.min);
+          max = Math.max(max, span.max);
+        });
+        return { min, max };
+      }
+      const spans = roots.filter((id) => pos.has(id)).map((id) => ({ id, ...spanOf(id) }));
+      if (spans.length > 1) {
+        const natural = spans[spans.length - 1].max - spans[0].min;
+        let depth = 0;
+        pos.forEach((item) => { depth = Math.max(depth, item.y + item.h); });
+        const extra = Math.max(0, depth * 3.6 - natural);
+        const step = extra / (spans.length - 1);
+        spans.forEach((span, index) => shiftTree(span.id, step * index));
+      }
+      let maxX = 0;
+      let maxY = 0;
+      pos.forEach((item) => {
+        maxX = Math.max(maxX, item.x + item.w);
+        maxY = Math.max(maxY, item.y + item.h);
+      });
+      const pad = 22;
+      const parts = [];
+      edges.forEach((edge) => {
+        const parent = pos.get(edge.from);
+        const childBox = pos.get(edge.to);
+        if (!parent || !childBox) return;
+        const x1 = pad + parent.x + parent.w / 2;
+        const y1 = pad + parent.y + parent.h;
+        const x2 = pad + childBox.x + childBox.w / 2;
+        const y2 = pad + childBox.y + 6;
+        const mid = (y1 + y2) / 2;
+        const child = byId.get(edge.to);
+        let color = toneColor("ok");
+        if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
+        else if (edge.down) color = toneColor("warn");
+        parts.push(svg("path", {
+          d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1),
+          fill: "none",
+          stroke: color,
+          "stroke-width": 1.6,
+        }));
+        const bits = [];
+        if (edge.via === "last_uplink") bits.push("last");
+        if (edge.port) bits.push("port " + edge.port);
+        if (typeof edge.speed === "number") bits.push(edge.speed + " Mb/s");
+        if (bits.length) {
+          const text = bits.join(" · ");
+          const width = Math.max(44, text.length * 5.7 + 14);
+          const lx = (x1 + x2) / 2;
+          const ly = mid;
+          parts.push(svg("rect", {
+            x: (lx - width / 2).toFixed(1),
+            y: (ly - 9).toFixed(1),
+            width: width.toFixed(1),
+            height: 16,
+            rx: 8,
+            fill: "#07121e",
+            stroke: "rgba(80,214,232,0.35)",
+          }));
+          parts.push(svg("text", {
+            x: lx.toFixed(1),
+            y: (ly + 3).toFixed(1),
+            fill: "#9ad4e2",
+            "font-size": 10,
+            "text-anchor": "middle",
+          }, [text]));
+        }
+      });
+      nodes.forEach((node) => {
+        const item = pos.get(node.id);
+        if (!item) return;
+        const x = pad + item.x;
+        const y = pad + item.y;
+        const cx = x + item.w / 2;
+        const cy = y + 30;
+        const color = toneColor(node.tone);
+        const maxChars = Math.max(10, Math.floor((item.w - 8) / 7.2));
+        const group = deviceGlyph(node.kind, cx, cy, color);
+        group.push(svg("title", {}, [[node.name, node.model, node.state, node.note].filter(Boolean).join(" · ")]));
+        if (node.tone && node.tone !== "ok") {
+          group.push(svg("circle", { cx: cx + 16, cy: cy + 16, r: 4, fill: color, stroke: "#04070d", "stroke-width": 1.5 }));
+        }
+        group.push(svg("text", { x: cx, y: y + 68, fill: "#e7f7fb", "font-size": 13, "text-anchor": "middle" }, [clipText(node.name, maxChars)]));
+        const sub = typeof node.clients === "number"
+          ? node.clients + (node.clients === 1 ? " client" : " clients")
+          : (node.model || "");
+        if (sub) group.push(svg("text", { x: cx, y: y + 86, fill: "#9ad4e2", "font-size": 11, "text-anchor": "middle" }, [clipText(sub, maxChars)]));
+        parts.push(svg("g", {}, group));
+      });
+      return svg("svg", {
+        viewBox: "0 0 " + Math.max(360, Math.ceil(maxX + pad * 2)) + " " + Math.max(240, Math.ceil(maxY + pad * 2)),
+        class: "topo",
+        role: "img",
+        "aria-label": placementLabel(wl),
+        "font-family": "Segoe UI, Avenir Next, sans-serif",
+      }, parts);
+    }
+
+    function apPanel(rows) {
+      const body = el("div", { class: "rows" });
+      if (!rows.length) body.append(el("p", { class: "empty" }, ["No access points reported"]));
+      for (const row of rows) {
+        const block = el("div", { class: "ap-block" }, [
+          el("div", { class: "meter-top" }, [
+            el("span", { class: "nm" }, [row.name]),
+            el("span", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
+          ]),
+        ]);
+        if (row.model) block.append(el("p", { class: "host" }, [row.model]));
+        if (row.channel) block.append(el("p", { class: "meta" }, [row.channel]));
+        if (row.clients) block.append(el("p", { class: "meta" }, [row.clients]));
+        if (row.uplink) block.append(el("p", { class: "meta" }, [row.uplink]));
+        body.append(block);
+      }
+      return el("section", { class: "panel column quiet" }, [
+        el("div", { class: "panel-head" }, [el("h2", {}, ["Access points"])]),
+        body,
+      ]);
+    }
+
+    function clientList(wl) {
+      const rows = wl.client_rows || [];
+      if (!rows.length) return null;
+      const total = wl.client_total || rows.length;
+      const head = el("div", { class: "panel-head" }, [el("h2", {}, ["Clients"])]);
+      if (total > rows.length) head.append(el("p", { class: "host" }, [rows.length + " of " + total]));
+      const body = el("div", { class: "rows" });
+      for (const row of rows) {
+        body.append(el("div", { class: "row" }, [
+          el("div", {}, [
+            el("div", { class: "nm" }, [row.name]),
+            row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
+          ]),
+          wl.show_signal ? el("div", { class: "signal" }, [row.signal || ""]) : "",
+        ]));
+      }
+      return el("section", { class: "panel column quiet" }, [head, body]);
+    }
+
+    function signalDbm(text) {
+      const match = String(text || "").match(/(-?\d+(?:\.\d+)?)\s*dBm/i);
+      if (!match) return null;
+      const value = Number(match[1]);
+      return Number.isFinite(value) ? value : null;
+    }
+
+    function experienceStrip(wl) {
+      const counts = { excellent: 0, good: 0, fair: 0, poor: 0 };
+      for (const row of wl.client_rows || []) {
+        const dbm = signalDbm(row.signal);
+        if (dbm == null) continue;
+        if (dbm >= -60) counts.excellent += 1;
+        else if (dbm >= -75) counts.good += 1;
+        else if (dbm >= -85) counts.fair += 1;
+        else counts.poor += 1;
+      }
+      const order = [
+        ["excellent", "Excellent", counts.excellent],
+        ["good", "Good", counts.good],
+        ["fair", "Fair", counts.fair],
+        ["poor", "Poor", counts.poor],
+      ];
+      const scored = order.reduce((sum, item) => sum + item[2], 0);
+      const panel = el("section", { class: "panel experience" }, [
+        el("div", { class: "panel-head" }, [
+          el("h2", {}, ["Wi-Fi experience"]),
+          el("p", { class: "host" }, [scored ? scored + (scored === 1 ? " client with a signal" : " clients with a signal") : "No signal reported"]),
+        ]),
+      ]);
+      if (!scored) return panel;
+      const bar = el("div", { class: "exp-bar", role: "img", "aria-label": order.map((item) => item[1] + " " + item[2]).join(", ") });
+      order.forEach((item) => {
+        if (item[2]) bar.append(el("i", { class: item[0], style: "flex:" + item[2] }));
+      });
+      const key = el("div", { class: "exp-key" });
+      order.forEach((item) => {
+        key.append(el("span", { class: item[0] }, [el("b", {}, [String(item[2])]), item[1]]));
+      });
+      panel.append(bar, key);
+      return panel;
+    }
+
+    function wirelessThroughput(chart) {
+      if (!chart) {
+        return el("section", { class: "panel throughput-hero" }, [
+          el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
+          el("p", { class: "empty" }, ["No byte counters on these access points"]),
+        ]);
+      }
+      const incoming = chart.in || [];
+      const outgoing = chart.out || [];
+      const rates = incoming.concat(outgoing).some((value) => typeof value === "number");
+      const pair = [
+        { values: outgoing, color: "#c5dbe3", fill: true },
+        { values: incoming, color: "#3ee0f0", fill: true },
+      ];
+      const title = chart.name || "Throughput";
+      return el("section", { class: "panel throughput-hero" }, [
+        el("div", { class: "meter-top" }, [
+          el("h2", {}, [title]),
+          el("p", { class: "legend" }, [
+            el("span", { class: "in" }, ["In " + (chart.in_text || "–")]),
+            el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
+          ]),
+        ]),
+        el("p", { class: "host" }, ["Busiest access point, from byte counters"]),
+        rates
+          ? trendChart(pair, rateScale(pair), title + " throughput", { w: 720, h: 240, straight: true })
+          : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
+      ]);
     }
 
     function renderWireless(data) {
       const src = data.sources.unifi;
-      if (!src.configured) return idlePanel(src, "Wireless · UniFi");
-      const wrap = el("div", {});
-      if (!src.ok) wrap.append(idlePanel(src, "Wireless · UniFi"));
-      const wireless = stat(src, "Wireless");
-      const wired = stat(src, "Wired");
-      wrap.append(figure("Wireless clients", wireless || (src.ok ? "0" : "–"), toneOf(src), wired ? "wired " + wired : "clients"));
-      wrap.append(listPanel("Access points", group(src, "Access points").rows, src.ok ? "No access points reported" : "Waiting for the controller"));
-      return wrap;
+      if (!src.configured || !src.ok) return idlePanel(src, "Wireless · UniFi");
+      const wl = src.wireless || {};
+      const tone = wl.tone || "idle";
+      const total = typeof wl.aps === "number" ? wl.aps : 0;
+      const online = typeof wl.online === "number" ? wl.online : 0;
+      const board = el("div", { class: "board wireless-board" });
+      const heroes = el("div", { class: "heroes compact" });
+      heroes.append(figure("Clients", wl.clients == null ? "–" : String(wl.clients), "ok", wl.clients_unit || "wireless"));
+      heroes.append(figure("Access points", total ? String(online) + "/" + String(total) : "0", total ? tone : "idle", "online"));
+      heroes.append(figure("Status", wl.status || "–", total ? tone : "idle", wl.status_unit || ""));
+      board.append(heroes);
+      board.append(el("section", { class: "panel topology wireless-map" }, [
+        el("div", { class: "panel-head" }, [
+          el("h2", {}, ["Topology"]),
+          el("p", { class: "host" }, ["Access points on the uplink the controller reported"]),
+        ]),
+        placementSvg(wl),
+      ]));
+      board.append(wirelessThroughput(wl.throughput));
+      board.append(experienceStrip(wl));
+      const sections = el("div", { class: "sections wireless-lists" });
+      sections.append(apPanel(wl.rows || []));
+      const list = clientList(wl);
+      if (list) sections.append(list);
+      board.append(sections);
+      return board;
     }
 
     function renderDns(data) {

@@ -28,6 +28,10 @@ CACHE_SECONDS = 10
 HISTORY_LIMIT = 30
 # One sample per fresh OPNsense poll. The first throughput slot has no rate.
 HISTORY: list[dict] = []
+# One sample per fresh UniFi poll. The first switch throughput slot has no rate.
+SWITCH_HISTORY: list[dict] = []
+# Same poll, access-point byte counters only. The first wireless rate slot is empty.
+WIFI_HISTORY: list[dict] = []
 TIMEOUT = 6
 SHELL_PATHS = {"/security", "/switching", "/wireless", "/dns", "/storage", "/admin"}
 APPS = {
@@ -427,6 +431,689 @@ def device_name(device: dict) -> str:
     )
 
 
+def mac_of(device: dict) -> str:
+    return str(device.get("mac") or device.get("macAddress") or "").strip().lower()
+
+
+def device_id(device: dict) -> str:
+    mac = mac_of(device)
+    if mac:
+        return mac
+    return "name:" + str(device_name(device)).lower()
+
+
+def norm_mac(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def port_text(value) -> str:
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int):
+        return str(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "null"}:
+        return ""
+    return text
+
+
+def link_speed(value):
+    speed = as_float(value)
+    if speed is None or speed <= 0:
+        return None
+    if speed == int(speed):
+        return int(speed)
+    return speed
+
+
+def port_entries(device: dict) -> list[dict]:
+    ports = device.get("port_table")
+    if not isinstance(ports, list):
+        return []
+    return [port for port in ports if isinstance(port, dict)]
+
+
+def sorted_ports(ports: list[dict]) -> list[dict]:
+    def key(pair: tuple[int, dict]):
+        index, port = pair
+        idx = port.get("port_idx")
+        number = None if isinstance(idx, bool) or idx is None else as_float(idx)
+        if number is None:
+            return (1, index, 0)
+        return (0, number, index)
+
+    return [port for _, port in sorted(enumerate(ports), key=key)]
+
+
+def upstream_kind(device: dict) -> str:
+    kind = device_kind(device)
+    if kind != "other":
+        return kind
+    type_name = str(device.get("type") or "").lower()
+    model = str(device.get("model") or "").lower()
+    if type_name.startswith(("udm", "ugw", "uxg", "udr")) or model.startswith(("udm", "ugw", "uxg")):
+        return "gateway"
+    return "uplink"
+
+
+def client_count(device: dict) -> int | None:
+    value = device.get("num_sta")
+    if value is None:
+        value = device.get("clientCount")
+    number = as_float(value)
+    if number is None:
+        return None
+    return int(number)
+
+
+def port_strip(device: dict) -> list[bool] | None:
+    ports = sorted_ports(port_entries(device))
+    if not ports or not any("up" in port for port in ports):
+        return None
+    return [bool(port.get("up")) for port in ports]
+
+
+def switch_bytes(device: dict) -> tuple[float | None, float | None]:
+    rx = as_float(device.get("rx_bytes") if "rx_bytes" in device else device.get("rxBytes"))
+    tx = as_float(device.get("tx_bytes") if "tx_bytes" in device else device.get("txBytes"))
+    if rx is not None or tx is not None:
+        return rx, tx
+    rx_sum = tx_sum = None
+    for port in port_entries(device):
+        received = as_float(port.get("rx_bytes") if "rx_bytes" in port else port.get("rxBytes"))
+        sent = as_float(port.get("tx_bytes") if "tx_bytes" in port else port.get("txBytes"))
+        if received is not None:
+            rx_sum = (rx_sum or 0) + received
+        if sent is not None:
+            tx_sum = (tx_sum or 0) + sent
+    return rx_sum, tx_sum
+
+
+def live_uplink(device: dict) -> dict | None:
+    raw = device.get("uplink")
+    uplink = raw if isinstance(raw, dict) else {}
+    own = mac_of(device)
+    mac = norm_mac(device.get("uplink_mac") or device.get("uplinkMac") or uplink.get("uplink_mac") or uplink.get("uplinkMac"))
+    if mac == own:
+        mac = ""
+    local = port_text(uplink.get("port_idx"))
+    if not local:
+        for port in sorted_ports(port_entries(device)):
+            if port.get("is_uplink"):
+                local = port_text(port.get("port_idx"))
+                if local:
+                    break
+    remote = port_text(device.get("uplink_remote_port") or uplink.get("uplink_remote_port"))
+    speed = link_speed(uplink.get("speed"))
+    up = uplink.get("up") if "up" in uplink else None
+    if not mac and not local and not remote and speed is None and up is None:
+        return None
+    return {"mac": mac, "source": "uplink", "local": local, "remote": remote, "speed": speed, "up": up}
+
+
+def remembered_uplink(device: dict) -> dict | None:
+    last = device.get("last_uplink") if isinstance(device.get("last_uplink"), dict) else {}
+    mac = norm_mac(last.get("uplink_mac") or last.get("uplinkMac"))
+    if not mac or mac == mac_of(device):
+        return None
+    return {
+        "mac": mac,
+        "source": "last_uplink",
+        "local": port_text(last.get("port_idx")),
+        "remote": port_text(last.get("uplink_remote_port")),
+        "speed": link_speed(last.get("speed")),
+        "up": None,
+    }
+
+
+def candidate_link(device: dict) -> dict | None:
+    # A current uplink with no parent MAC is still a live link. Do not replace it with last_uplink.
+    live = live_uplink(device)
+    if live and live["mac"]:
+        return live
+    if live:
+        return None
+    return remembered_uplink(device)
+
+
+def cycle_members(links: dict[str, dict]) -> set[str]:
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    members: set[str] = set()
+
+    def walk(node: str, stack: list[str]) -> None:
+        visiting.add(node)
+        stack.append(node)
+        parent = links.get(node, {}).get("mac") or ""
+        if parent and parent in visiting:
+            members.update(stack[stack.index(parent):])
+        elif parent and parent in links and parent not in visited:
+            walk(parent, stack)
+        stack.pop()
+        visiting.remove(node)
+        visited.add(node)
+
+    for node in list(links):
+        if node not in visited:
+            walk(node, [])
+    return members
+
+
+def accepted_links(switches: list[dict]) -> dict[str, dict]:
+    links: dict[str, dict] = {}
+    for device in switches:
+        facts = candidate_link(device)
+        if facts and facts["mac"]:
+            links[device_id(device)] = facts
+    while True:
+        cycle = cycle_members(links)
+        if not cycle:
+            return links
+        stale = [ident for ident in cycle if links.get(ident, {}).get("source") == "last_uplink"]
+        if not stale:
+            for ident in cycle:
+                links.pop(ident, None)
+            return links
+        for ident in stale:
+            links.pop(ident, None)
+
+
+def compose_uplink_note(local: str, parent: str, remote: str, speed, via: str, unresolved: bool, loop: bool, down: bool) -> str:
+    lead = "Last uplink" if via == "last_uplink" else "Uplink"
+    if down and lead == "Uplink":
+        lead = "Uplink down"
+    if local:
+        lead += f" port {local}"
+    if loop:
+        return lead + " · uplink loop, not drawn"
+    if parent:
+        dest = parent + (f" port {remote}" if remote else "")
+        speed_bit = f"{speed} Mb/s" if speed is not None else ""
+        mid = f" · {speed_bit}" if speed_bit else ""
+        return f"{lead}{mid} → {dest}"
+    extras = []
+    if unresolved:
+        extras.append("upstream not listed")
+    if speed is not None:
+        extras.append(f"{speed} Mb/s")
+    if not local and not extras and lead == "Uplink":
+        return "No uplink"
+    if extras:
+        return lead + " · " + " · ".join(extras)
+    if local or via == "last_uplink":
+        return lead
+    return "No uplink"
+
+
+def switching_graph(devices: list) -> dict:
+    devices = [item for item in devices if isinstance(item, dict)]
+    by_mac = {mac: device for device in devices if (mac := mac_of(device))}
+    switches = [device for device in devices if device_kind(device) == "switch"]
+    links = accepted_links(switches)
+    nodes = []
+    rows = []
+    counters = []
+    raw_edges = []
+    seen: set[str] = set()
+
+    for device in switches:
+        ident = device_id(device)
+        seen.add(ident)
+        live = live_uplink(device)
+        remembered = None if live else remembered_uplink(device)
+        facts = live or remembered
+        link = links.get(ident)
+        parent_device = None
+        parent_name = ""
+        local = ""
+        remote = ""
+        speed = None
+        via = ""
+        loop = False
+        unresolved = False
+        if link:
+            local = link["local"]
+            remote = link["remote"]
+            speed = link["speed"]
+            via = link["source"]
+            parent_device = by_mac.get(link["mac"])
+            if parent_device is not None and device_id(parent_device) != ident:
+                parent_name = str(device_name(parent_device))
+                edge = {"from": device_id(parent_device), "to": ident, "parent": parent_device}
+                if remote:
+                    edge["port"] = remote
+                if speed is not None:
+                    edge["speed"] = speed
+                if via == "last_uplink":
+                    edge["via"] = "last_uplink"
+                if link.get("up") is False:
+                    edge["down"] = True
+                raw_edges.append(edge)
+            elif link["mac"]:
+                unresolved = True
+        elif facts and facts["mac"]:
+            loop = True
+            local = facts["local"]
+            via = facts["source"]
+            speed = facts["speed"]
+        elif facts:
+            local = facts["local"]
+            speed = facts["speed"]
+            via = facts["source"]
+            unresolved = True
+        down = bool(facts and facts.get("up") is False and not parent_name)
+        note = compose_uplink_note(local, parent_name, remote if parent_name else "", speed, via, unresolved, loop, down)
+        flags = port_strip(device)
+        clients = client_count(device)
+        model = str(device.get("model") or device.get("shortname") or "").strip()
+        if flags is not None:
+            ports_phrase = f"{sum(1 for flag in flags if flag)}/{len(flags)} ports up"
+        elif port_entries(device):
+            ports_phrase = f"{len(port_entries(device))} ports"
+        else:
+            port_count = as_float(device.get("num_port") or device.get("port_num"))
+            ports_phrase = f"{int(port_count)} ports" if port_count else ""
+        bits = [bit for bit in (model, ports_phrase) if bit]
+        if clients is not None:
+            bits.append(f"{clients} client" if clients == 1 else f"{clients} clients")
+        if note:
+            bits.append(note)
+        name = str(device_name(device))
+        tone = device_tone(device)
+        state = device_state(device)
+        nodes.append(
+            {
+                "id": ident,
+                "name": name,
+                "model": model,
+                "kind": "switch",
+                "state": state,
+                "tone": tone,
+                "clients": clients,
+                "ports_up": sum(1 for flag in flags if flag) if flags is not None else None,
+                "ports": len(flags) if flags is not None else None,
+                "uplink_note": note,
+                "strip": flags or [],
+            }
+        )
+        rows.append({"name": name, "meta": " · ".join(bits), "state": state, "tone": tone, "strip": flags or []})
+        rx, tx = switch_bytes(device)
+        if rx is not None or tx is not None:
+            counters.append({"id": ident, "name": name, "model": model, "rx": rx, "tx": tx})
+
+    edges = []
+    for edge in raw_edges:
+        parent = edge.pop("parent", None)
+        edges.append(edge)
+        if not isinstance(parent, dict) or device_kind(parent) == "switch":
+            continue
+        ident = device_id(parent)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        nodes.append(
+            {
+                "id": ident,
+                "name": str(device_name(parent)),
+                "model": str(parent.get("model") or parent.get("shortname") or "").strip(),
+                "kind": upstream_kind(parent),
+                "state": device_state(parent),
+                "tone": device_tone(parent),
+                "clients": client_count(parent),
+                "ports_up": None,
+                "ports": None,
+                "uplink_note": "",
+                "strip": [],
+            }
+        )
+
+    order = {"bad": 0, "warn": 1, "ok": 2, "idle": 3}
+    rows.sort(key=lambda row: (order[row["tone"]], row["name"].lower()))
+    tones = [row["tone"] for row in rows]
+    if any(tone == "bad" for tone in tones):
+        page_tone = "bad"
+    elif any(tone == "warn" for tone in tones):
+        page_tone = "warn"
+    elif rows:
+        page_tone = "ok"
+    else:
+        page_tone = "idle"
+    known = [node for node in nodes if node["kind"] == "switch" and node["ports"] is not None]
+    counted = [node["clients"] for node in nodes if node["kind"] == "switch" and node["clients"] is not None]
+    return {
+        "tone": page_tone,
+        "ports_up": sum(node["ports_up"] or 0 for node in known),
+        "ports": sum(node["ports"] or 0 for node in known),
+        "clients": sum(counted) if counted else None,
+        "nodes": nodes,
+        "edges": edges,
+        "rows": rows,
+        "counters": counters,
+        "throughput": None,
+    }
+
+
+RADIO_BANDS = {"ng": "2.4 GHz", "na": "5 GHz", "6e": "6 GHz"}
+CLIENT_CAP = 24
+
+
+def radio_label(radio: dict) -> str:
+    code = str(radio.get("radio") or "").strip()
+    band = RADIO_BANDS.get(code.lower(), code)
+    channel = radio.get("channel")
+    if isinstance(channel, bool) or channel is None:
+        text = ""
+    else:
+        if isinstance(channel, float) and channel.is_integer():
+            channel = int(channel)
+        text = str(channel).strip()
+        if text.lower() in {"", "none", "null"}:
+            text = ""
+    if band and text:
+        return f"{band} ch {text}"
+    if text:
+        return f"ch {text}"
+    return band
+
+
+def radio_table_of(device: dict) -> list:
+    table = device.get("radio_table")
+    if isinstance(table, list) and any(isinstance(item, dict) and ("radio" in item or "channel" in item) for item in table):
+        return table
+    stats = device.get("radio_table_stats")
+    if isinstance(stats, list) and any(isinstance(item, dict) and ("radio" in item or "channel" in item) for item in stats):
+        return stats
+    return []
+
+
+def channel_labels(table) -> list[str]:
+    seen: list[str] = []
+    if not isinstance(table, list):
+        return seen
+    for item in table:
+        if not isinstance(item, dict) or ("radio" not in item and "channel" not in item):
+            continue
+        label = radio_label(item)
+        if label and label not in seen:
+            seen.append(label)
+    return seen
+
+
+def ap_channel_text(device: dict) -> str:
+    labels = channel_labels(radio_table_of(device))
+    if not labels:
+        labels = channel_labels(device.get("vap_table"))
+    if labels:
+        return " · ".join(labels)
+    if "radio" in device or "channel" in device:
+        return radio_label(device)
+    return ""
+
+
+def client_channel_text(client: dict) -> str:
+    if "radio" in client or "channel" in client:
+        label = radio_label(client)
+        if label:
+            return label
+    if "radio_name" in client:
+        return str(client.get("radio_name") or "").strip()
+    return ""
+
+
+def client_display_name(client: dict) -> str:
+    for key in ("hostname", "name", "name_override", "displayName"):
+        if key not in client:
+            continue
+        text = str(client.get(key) or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def client_signal_text(client: dict) -> str:
+    if "signal" in client and client.get("signal") is not None:
+        number = as_float(client.get("signal"))
+        if number is None:
+            return str(client.get("signal")).strip()
+        shown = str(int(number)) if number == int(number) else trim_num(number)
+        return shown + " dBm"
+    if "rssi" in client and client.get("rssi") is not None:
+        number = as_float(client.get("rssi"))
+        if number is None:
+            return str(client.get("rssi")).strip()
+        return str(int(number)) if number == int(number) else trim_num(number)
+    return ""
+
+
+def wireless_client_total(clients: list, aps: list) -> tuple[int | None, str]:
+    if not clients:
+        return 0, "wireless"
+    flags = [client_wired(item) for item in clients]
+    if any(flag is None for flag in flags):
+        counts = [client_count(device) for device in aps]
+        if counts and all(count is not None for count in counts):
+            return sum(counts), "on access points"
+        return None, "wireless"
+    return sum(1 for flag in flags if not flag), "wireless"
+
+
+def wireless_status(aps: list) -> tuple[str, str, str]:
+    if not aps:
+        return "idle", "–", ""
+    worst = min(aps, key=lambda device: ({"bad": 0, "warn": 1, "ok": 2}.get(device_tone(device), 1), str(device_name(device)).lower()))
+    tone = device_tone(worst)
+    if tone == "ok":
+        return "ok", "Online", "every access point"
+    if tone == "bad":
+        return "bad", "Offline", "access point"
+    return "warn", device_state(worst), ""
+
+
+def useful_port(value: str) -> str:
+    # UniFi uses port_idx -1 on a wireless uplink. That is not a switch port.
+    if value.lstrip("-").isdigit() and int(value) < 1:
+        return ""
+    return value
+
+
+def placement_note(linked: bool, uplink: str, channel: str) -> str:
+    if linked:
+        return channel
+    if not uplink or uplink == "No uplink":
+        return "No uplink · " + channel if channel else "No uplink"
+    if channel:
+        return uplink + " · " + channel
+    return uplink
+
+
+def client_byte_totals(clients: list, ap_macs: set[str]) -> dict[str, tuple[float | None, float | None]]:
+    found: dict[str, list] = {}
+    for client in clients:
+        if client_wired(client) is not False:
+            continue
+        mac = norm_mac(client.get("ap_mac") or client.get("apMac"))
+        if mac not in ap_macs:
+            continue
+        rx = as_float(client.get("rx_bytes")) if "rx_bytes" in client else None
+        if rx is None and "rxBytes" in client:
+            rx = as_float(client.get("rxBytes"))
+        tx = as_float(client.get("tx_bytes")) if "tx_bytes" in client else None
+        if tx is None and "txBytes" in client:
+            tx = as_float(client.get("txBytes"))
+        if rx is None and tx is None:
+            continue
+        slot = found.setdefault(mac, [None, None])
+        if rx is not None:
+            slot[0] = (slot[0] or 0) + rx
+        if tx is not None:
+            slot[1] = (slot[1] or 0) + tx
+    return {mac: (slot[0], slot[1]) for mac, slot in found.items()}
+
+
+def station_ap_name(client: dict, ap_by_mac: dict, aps: list) -> str:
+    device = ap_by_mac.get(norm_mac(client.get("ap_mac") or client.get("apMac")))
+    if device is not None:
+        return str(device_name(device))
+    last = str(client.get("last_uplink_name") or "").strip()
+    if last and any(str(device_name(device)) == last for device in aps):
+        return last
+    return ""
+
+
+def wireless_view(devices: list, clients: list) -> dict:
+    devices = [item for item in devices if isinstance(item, dict)]
+    clients = [item for item in clients if isinstance(item, dict)]
+    by_mac = {mac: device for device in devices if (mac := mac_of(device))}
+    aps = [device for device in devices if device_kind(device) == "ap"]
+    ap_by_mac = {mac: device for device in aps if (mac := mac_of(device))}
+    resolved: dict[str, dict] = {}
+    for device in aps:
+        ident = device_id(device)
+        live = live_uplink(device)
+        facts = live if live else remembered_uplink(device)
+        parent = None
+        if facts and facts.get("mac"):
+            found = by_mac.get(facts["mac"])
+            if found is not None and device_id(found) != ident and device_kind(found) in {"switch", "ap"}:
+                parent = found
+        resolved[ident] = {"facts": facts, "parent": parent}
+    linked = {
+        ident: item["facts"]
+        for ident, item in resolved.items()
+        if item["parent"] is not None and item["facts"] and item["facts"].get("mac")
+    }
+    looped = cycle_members(linked)
+    for ident in looped:
+        linked.pop(ident, None)
+
+    nodes = []
+    edges = []
+    rows = []
+    seen_switch: set[str] = set()
+    device_bytes = False
+    counters = []
+    ranked = sorted(aps, key=lambda device: ({"bad": 0, "warn": 1, "ok": 2}.get(device_tone(device), 1), str(device_name(device)).lower()))
+    for device in ranked:
+        ident = device_id(device)
+        facts = resolved[ident]["facts"]
+        parent = resolved[ident]["parent"] if ident in linked else None
+        local = useful_port(facts["local"]) if facts else ""
+        speed = facts["speed"] if facts else None
+        via = facts["source"] if facts else ""
+        remote = useful_port(facts["remote"]) if facts and parent is not None else ""
+        loop = ident in looped
+        unresolved = bool(facts and facts.get("mac") and parent is None and not loop)
+        down = bool(facts and facts.get("up") is False and parent is None)
+        parent_name = str(device_name(parent)) if parent is not None else ""
+        note = compose_uplink_note(local, parent_name, remote, speed, via, unresolved, loop, down)
+        if parent is not None and facts is not None:
+            edge = {"from": device_id(parent), "to": ident}
+            remote_port = useful_port(facts.get("remote") or "")
+            if remote_port:
+                edge["port"] = remote_port
+            if facts.get("speed") is not None:
+                edge["speed"] = facts["speed"]
+            if facts.get("source") == "last_uplink":
+                edge["via"] = "last_uplink"
+            if facts.get("up") is False:
+                edge["down"] = True
+            edges.append(edge)
+            if device_kind(parent) == "switch" and device_id(parent) not in seen_switch:
+                seen_switch.add(device_id(parent))
+                nodes.append(
+                    {
+                        "id": device_id(parent),
+                        "name": str(device_name(parent)),
+                        "model": str(parent.get("model") or parent.get("shortname") or "").strip(),
+                        "kind": "switch",
+                        "state": device_state(parent),
+                        "tone": device_tone(parent),
+                        "clients": None,
+                        "note": "",
+                    }
+                )
+        name = str(device_name(device))
+        model = str(device.get("model") or device.get("shortname") or "").strip()
+        tone = device_tone(device)
+        state = device_state(device)
+        channel = ap_channel_text(device)
+        count = client_count(device)
+        nodes.append(
+            {
+                "id": ident,
+                "name": name,
+                "model": model,
+                "kind": "ap",
+                "state": state,
+                "tone": tone,
+                "clients": count,
+                "note": placement_note(parent is not None, note, channel),
+            }
+        )
+        rows.append(
+            {
+                "name": name,
+                "model": model,
+                "state": state,
+                "tone": tone,
+                "channel": channel,
+                "clients": "" if count is None else ("1 client" if count == 1 else f"{count} clients"),
+                "uplink": note,
+            }
+        )
+        rx, tx = switch_bytes(device)
+        if rx is not None or tx is not None:
+            device_bytes = True
+            counters.append({"id": ident, "name": name, "model": model, "rx": rx, "tx": tx})
+    if not device_bytes:
+        for mac, pair in client_byte_totals(clients, set(ap_by_mac)).items():
+            device = ap_by_mac[mac]
+            rx, tx = pair
+            counters.append(
+                {
+                    "id": device_id(device),
+                    "name": str(device_name(device)),
+                    "model": str(device.get("model") or device.get("shortname") or "").strip(),
+                    "rx": rx,
+                    "tx": tx,
+                }
+            )
+
+    named = [client for client in clients if client_wired(client) is False and client_display_name(client)]
+    named.sort(key=lambda client: client_display_name(client).lower())
+    client_rows = []
+    for client in named[:CLIENT_CAP]:
+        bits = [bit for bit in (station_ap_name(client, ap_by_mac, aps), client_channel_text(client)) if bit]
+        client_rows.append(
+            {
+                "name": client_display_name(client),
+                "meta": " · ".join(bits),
+                "signal": client_signal_text(client),
+            }
+        )
+    tone, status, status_unit = wireless_status(aps)
+    total, unit = wireless_client_total(clients, aps)
+    return {
+        "tone": tone,
+        "status": status,
+        "status_unit": status_unit,
+        "clients": total,
+        "clients_unit": unit,
+        "online": sum(1 for device in aps if device_tone(device) == "ok"),
+        "aps": len(aps),
+        "nodes": nodes,
+        "edges": edges,
+        "rows": rows,
+        "client_rows": client_rows,
+        "client_total": len(named),
+        "show_signal": any(client_signal_text(client) for client in named),
+        "counters": counters,
+        "throughput": None,
+    }
+
+
 def client_wired(client: dict) -> bool | None:
     if "is_wired" in client:
         return bool(client.get("is_wired"))
@@ -472,47 +1159,34 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
     else:
         tone, label = "warn", "No data"
 
-    switches, access_points = [], []
+    graph = switching_graph([item for item in devices if isinstance(item, dict)])
+    access_points = []
     for item in devices:
-        if not isinstance(item, dict):
-            continue
-        kind = device_kind(item)
-        if kind == "other":
+        if not isinstance(item, dict) or device_kind(item) != "ap":
             continue
         model = str(item.get("model") or item.get("shortname") or item.get("type") or "").strip()
         bits = [model] if model else []
         clients_here = item.get("num_sta")
         if clients_here is None:
             clients_here = item.get("clientCount")
-        ports = item.get("port_table")
-        if kind == "switch" and isinstance(ports, list) and ports:
-            if any(isinstance(port, dict) and "up" in port for port in ports):
-                up = sum(1 for port in ports if isinstance(port, dict) and port.get("up"))
-                bits.append(f"{up}/{len(ports)} ports up")
-            else:
-                bits.append(f"{len(ports)} ports")
-        elif kind == "switch":
-            port_count = as_float(item.get("num_port") or item.get("port_num"))
-            if port_count:
-                bits.append(f"{int(port_count)} ports")
         if isinstance(clients_here, (int, float)) and not isinstance(clients_here, bool):
             bits.append(f"{int(clients_here)} clients")
-        row = {
-            "name": str(device_name(item)),
-            "meta": " · ".join(bit for bit in bits if bit),
-            "state": device_state(item),
-            "tone": device_tone(item),
-        }
-        (switches if kind == "switch" else access_points).append(row)
+        access_points.append(
+            {
+                "name": str(device_name(item)),
+                "meta": " · ".join(bit for bit in bits if bit),
+                "state": device_state(item),
+                "tone": device_tone(item),
+            }
+        )
     order = {"bad": 0, "warn": 1, "ok": 2, "idle": 3}
-    switches.sort(key=lambda row: (order[row["tone"]], row["name"].lower()))
     access_points.sort(key=lambda row: (order[row["tone"]], row["name"].lower()))
     groups = []
-    if switches:
-        groups.append({"title": "Switches", "rows": cap_rows(switches, 24)})
+    if graph["rows"]:
+        groups.append({"title": "Switches", "rows": cap_rows(graph["rows"], 24)})
     if access_points:
         groups.append({"title": "Access points", "rows": cap_rows(access_points, 24)})
-    return card(
+    presented = card(
         kicker="Network",
         product="UniFi",
         unit="clients",
@@ -525,6 +1199,9 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
         stats=stats[:8],
         groups=groups,
     )
+    presented["switching"] = graph
+    presented["wireless"] = wireless_view(devices, clients)
+    return presented
 
 
 def gateway_tone(item: dict) -> str:
@@ -935,6 +1612,81 @@ def remember_firewall(cpu, mem, payload) -> dict:
     return firewall_charts(HISTORY)
 
 
+def switch_throughput(history: list[dict], bucket: str = "switches") -> dict | None:
+    if not history:
+        return None
+    latest = {
+        item.get("id")
+        for item in history[-1].get(bucket) or []
+        if item.get("id") and (item.get("rx") is not None or item.get("tx") is not None)
+    }
+    if not latest:
+        return None
+    adapted = []
+    for sample in history:
+        ifaces = []
+        for item in sample.get(bucket) or []:
+            if item.get("id") not in latest:
+                continue
+            if item.get("rx") is None and item.get("tx") is None:
+                continue
+            ifaces.append(
+                {
+                    "id": item["id"],
+                    "name": item.get("name") or item["id"],
+                    "device": item.get("model") or item.get("name") or item["id"],
+                    "physical": True,
+                    "rx": item.get("rx"),
+                    "tx": item.get("tx"),
+                }
+            )
+        adapted.append({"t": sample["t"], "ifaces": ifaces})
+    chosen = choose_iface(adapted)
+    if not chosen:
+        return None
+    incoming, outgoing = throughput_series(adapted, chosen)
+    return {
+        "name": chosen["name"],
+        "device": chosen["device"],
+        "in": incoming,
+        "out": outgoing,
+        "in_text": rate_text(latest_number(incoming)),
+        "out_text": rate_text(latest_number(outgoing)),
+    }
+
+
+def with_switch_history(presented: dict) -> dict:
+    graph = presented.get("switching")
+    if not isinstance(graph, dict):
+        return presented
+    counters = [item for item in graph.get("counters") or [] if item.get("rx") is not None or item.get("tx") is not None]
+    if counters:
+        push_sample(SWITCH_HISTORY, {"t": time.time(), "switches": counters})
+    cleaned = dict(graph)
+    cleaned.pop("counters", None)
+    cleaned["throughput"] = switch_throughput(SWITCH_HISTORY) if counters else None
+    presented["switching"] = cleaned
+    return presented
+
+
+def with_wireless_history(presented: dict) -> dict:
+    view = presented.get("wireless")
+    if not isinstance(view, dict):
+        return presented
+    counters = [item for item in view.get("counters") or [] if item.get("rx") is not None or item.get("tx") is not None]
+    if counters:
+        push_sample(WIFI_HISTORY, {"t": time.time(), "aps": counters})
+    cleaned = dict(view)
+    cleaned.pop("counters", None)
+    cleaned["throughput"] = switch_throughput(WIFI_HISTORY, "aps") if counters else None
+    presented["wireless"] = cleaned
+    return presented
+
+
+def with_unifi_history(presented: dict) -> dict:
+    return with_wireless_history(with_switch_history(presented))
+
+
 def meter(label: str, pct: float | None) -> dict:
     if pct is None:
         return {"label": label, "text": "—"}
@@ -1291,7 +2043,7 @@ def collect_unifi() -> dict:
                 warning = warning or str(exc)
             presented = present_unifi(health, devices, clients, host_of(url))
             presented["warning"] = warning
-            return presented
+            return with_unifi_history(presented)
         if key:
             return collect_unifi_integration(client, url, site, host_of(url), last)
         return down_card("Network", "UniFi", "clients", host_of(url), last)
@@ -1320,7 +2072,7 @@ def collect_unifi_integration(client: Client, url: str, site: str, host: str, fa
     devices_payload = fetch_json(client, root + "/devices?limit=200&offset=0")
     clients_payload = fetch_json(client, root + "/clients?limit=200&offset=0")
     total = clients_payload.get("totalCount") if isinstance(clients_payload, dict) else None
-    return present_unifi([], data_list(devices_payload), data_list(clients_payload), host, as_int_total(total))
+    return with_unifi_history(present_unifi([], data_list(devices_payload), data_list(clients_payload), host, as_int_total(total)))
 
 
 def as_int_total(value) -> int | None:
@@ -2096,6 +2848,17 @@ def self_test() -> None:
     assert unifi["tone"] == "warn"
     assert unifi["groups"][0]["title"] == "Access points"
     assert unifi["groups"][0]["rows"][0]["name"] == "Hall"
+    assert unifi["wireless"]["tone"] == "bad"
+    assert unifi["wireless"]["status"] == "Offline"
+    assert unifi["wireless"]["online"] == 1
+    assert unifi["wireless"]["aps"] == 2
+    assert unifi["wireless"]["clients"] == 1
+    assert unifi["wireless"]["client_rows"] == []
+    assert unifi["wireless"]["show_signal"] is False
+    assert unifi["wireless"]["rows"][0]["name"] == "Hall"
+    assert unifi["wireless"]["rows"][0]["channel"] == ""
+    assert unifi["wireless"]["rows"][0]["uplink"] == "No uplink"
+    assert unifi["wireless"]["counters"] == []
     split = present_unifi(
         [],
         [
@@ -2107,8 +2870,228 @@ def self_test() -> None:
     )
     assert split["groups"][0]["title"] == "Switches"
     assert "1/2 ports up" in split["groups"][0]["rows"][0]["meta"]
+    assert "No uplink" in split["groups"][0]["rows"][0]["meta"]
+    assert split["switching"]["tone"] == "ok"
+    assert split["switching"]["rows"][0]["strip"] == [True, False]
     assert split["groups"][1]["title"] == "Access points"
     assert "Loft" not in {row["name"] for row in split["groups"][0]["rows"]}
+    wan_down = present_unifi(
+        [{"subsystem": "wan", "status": "down"}],
+        [{"name": "Rack", "mac": "aa", "type": "usw", "state": 1, "port_table": [{"up": True}], "num_sta": 1, "rx_bytes": 10, "tx_bytes": 4}],
+        [],
+        "udm.lan",
+    )
+    assert wan_down["tone"] == "bad"
+    assert wan_down["status_label"] == "WAN down"
+    assert wan_down["switching"]["tone"] == "ok"
+    assert wan_down["groups"][0]["rows"][0]["tone"] == "ok"
+    assert wan_down["wireless"]["tone"] == "idle"
+    assert wan_down["wireless"]["aps"] == 0
+    living = {
+        "name": "Living", "mac": "aa", "type": "usw", "model": "US8P150", "state": 1, "num_sta": 3,
+        "uplink": {"port_idx": 4, "up": True, "speed": 1000, "mac": "aa"},
+        "last_uplink": {"uplink_mac": "bb", "uplink_remote_port": 1, "port_idx": 8},
+        "port_table": [{"port_idx": 1, "up": True}, {"port_idx": 4, "up": False}],
+        "rx_bytes": 100, "tx_bytes": 40,
+    }
+    garage = {
+        "name": "Garage", "mac": "bb", "type": "usw", "model": "USPM16P", "state": 1, "num_sta": 11,
+        "uplink": {"uplink_mac": "aa", "uplink_remote_port": 8, "port_idx": 1, "speed": 1000, "up": True, "max_speed": 10000},
+        "rx_bytes": 1000, "tx_bytes": 800,
+    }
+    office = {
+        "name": "Office", "mac": "cc", "type": "usw", "model": "US8P150", "state": 1, "num_sta": 2,
+        "uplink": {"uplink_mac": "bb", "uplink_remote_port": 15, "port_idx": 7, "speed": 2000},
+        "port_table": [{"port_idx": 7, "up": True, "rx_bytes": 5, "tx_bytes": 9}],
+        "rx_bytes": 10, "tx_bytes": 10,
+    }
+    conservatory = {
+        "name": "Conservatory", "mac": "dd", "type": "usw", "model": "US8P60", "state": 1, "num_sta": 1,
+        "uplink": {"uplink_mac": "aa", "uplink_remote_port": 6, "port_idx": 1},
+        "rx_bytes": 8, "tx_bytes": 8,
+    }
+    shelf = {"name": "Shelf", "mac": "ee", "type": "usw", "model": "US8", "state": 0}
+    tree = switching_graph([living, garage, office, conservatory, shelf, {"name": "Hall", "type": "uap", "state": 0}])
+    parents = {edge["to"]: edge["from"] for edge in tree["edges"]}
+    assert parents == {"bb": "aa", "cc": "bb", "dd": "aa"}
+    assert "speed" not in next(edge for edge in tree["edges"] if edge["to"] == "dd")
+    assert next(edge for edge in tree["edges"] if edge["to"] == "cc")["speed"] == 2000
+    assert next(edge for edge in tree["edges"] if edge["to"] == "cc")["port"] == "15"
+    assert next(edge for edge in tree["edges"] if edge["to"] == "bb")["speed"] == 1000
+    living_node = next(node for node in tree["nodes"] if node["name"] == "Living")
+    assert "upstream not listed" in living_node["uplink_note"]
+    assert "port 4" in living_node["uplink_note"]
+    assert "Garage" not in living_node["uplink_note"]
+    assert next(node for node in tree["nodes"] if node["name"] == "Shelf")["uplink_note"] == "No uplink"
+    assert tree["tone"] == "bad"
+    assert tree["rows"][0]["name"] == "Shelf"
+    assert tree["ports_up"] == 2
+    assert tree["ports"] == 3
+    assert tree["clients"] == 17
+    assert all(node["kind"] == "switch" for node in tree["nodes"])
+    barn = switching_graph([
+        {"name": "Core", "mac": "aa", "type": "usw", "state": 1},
+        {"name": "Barn", "mac": "ff", "type": "usw", "state": 1, "last_uplink": {"uplink_mac": "aa", "uplink_remote_port": 3, "port_idx": 2}},
+    ])
+    assert barn["edges"] == [{"from": "aa", "to": "ff", "port": "3", "via": "last_uplink"}]
+    assert next(node for node in barn["nodes"] if node["name"] == "Barn")["uplink_note"] == "Last uplink port 2 → Core port 3"
+    looped = switching_graph([
+        {"name": "A", "mac": "aa", "type": "usw", "state": 1, "uplink": {"uplink_mac": "bb", "port_idx": 1}},
+        {"name": "B", "mac": "bb", "type": "usw", "state": 1, "uplink": {"uplink_mac": "aa", "port_idx": 2}},
+    ])
+    assert looped["edges"] == []
+    assert "uplink loop, not drawn" in next(node for node in looped["nodes"] if node["name"] == "A")["uplink_note"]
+    gateway = switching_graph([
+        {"name": "Gateway", "mac": "gw", "type": "udm", "model": "UDM-Pro", "state": 1},
+        {"name": "Core", "mac": "sw", "type": "usw", "model": "USW-24", "state": 1, "num_sta": 2, "uplink": {"uplink_mac": "gw", "uplink_remote_port": 1, "port_idx": 24, "speed": 10000}, "port_table": [{"up": True}, {"up": True}], "rx_bytes": 5, "tx_bytes": 5},
+    ])
+    assert {node["name"] for node in gateway["nodes"]} == {"Gateway", "Core"}
+    assert gateway["edges"][0]["from"] == "gw"
+    assert gateway["edges"][0]["speed"] == 10000
+    assert gateway["tone"] == "ok"
+    assert all(row["name"] != "Gateway" for row in gateway["rows"])
+    assert next(node for node in gateway["nodes"] if node["name"] == "Gateway")["kind"] == "gateway"
+    bare = switching_graph([{"name": "Shelf", "mac": "ee", "type": "usw", "state": 1, "uplink": {"max_speed": 1000}}])
+    assert bare["edges"] == []
+    assert bare["nodes"][0]["uplink_note"] == "No uplink"
+    quiet_rates = switch_throughput([{"t": 1.0, "switches": [{"id": "bb", "name": "Garage", "model": "USPM16P", "rx": 1000.0, "tx": 100.0}]}])
+    assert quiet_rates["name"] == "Garage"
+    assert quiet_rates["in"] == [None]
+    assert quiet_rates["out"] == [None]
+    assert quiet_rates["in_text"] == ""
+    busy = switch_throughput([
+        {"t": 0.0, "switches": [
+            {"id": "aa", "name": "Living", "model": "US8P150", "rx": 0.0, "tx": 0.0},
+            {"id": "bb", "name": "Garage", "model": "USPM16P", "rx": 0.0, "tx": 0.0},
+        ]},
+        {"t": 10.0, "switches": [
+            {"id": "aa", "name": "Living", "model": "US8P150", "rx": 100.0, "tx": 100.0},
+            {"id": "bb", "name": "Garage", "model": "USPM16P", "rx": 5000.0, "tx": 1000.0},
+        ]},
+    ])
+    assert busy["name"] == "Garage"
+    assert busy["device"] == "USPM16P"
+    assert busy["in"] == [None, 500]
+    assert busy["out"] == [None, 100]
+    assert busy["in_text"] == "500 B/s"
+    rewound_sw = switch_throughput([
+        {"t": 0.0, "switches": [{"id": "bb", "name": "Garage", "model": "M", "rx": 1000.0, "tx": 100.0}]},
+        {"t": 10.0, "switches": [{"id": "bb", "name": "Garage", "model": "M", "rx": 2000.0, "tx": 200.0}]},
+        {"t": 20.0, "switches": [{"id": "bb", "name": "Garage", "model": "M", "rx": 50.0, "tx": 400.0}]},
+    ])
+    assert rewound_sw["in"][2] is None
+    assert rewound_sw["out"][2] == 20
+    assert switch_throughput([]) is None
+    assert switch_throughput([{"t": 1.0, "switches": []}]) is None
+    core = {"name": "Core", "mac": "sw", "type": "usw", "model": "USW-24", "state": 1}
+    loft_ap = {
+        "name": "Loft", "mac": "ap1", "type": "uap", "model": "U7-Pro", "state": 1, "num_sta": 3,
+        "radio_table": [{"radio": "ng", "channel": 6}, {"radio": "na", "channel": "auto"}],
+        "uplink": {"uplink_mac": "sw", "uplink_remote_port": 5, "port_idx": 1, "speed": 1000, "up": True},
+        "rx_bytes": 100, "tx_bytes": 40,
+    }
+    hall_ap = {
+        "name": "Hall", "mac": "ap2", "type": "uap", "model": "U6+", "state": 1, "num_sta": 1,
+        "uplink": {"uplink_mac": "ap1", "port_idx": 2, "up": True},
+    }
+    barn_ap = {"name": "Barn", "mac": "ap3", "type": "uap", "model": "U6-Lite", "state": 1, "num_sta": 0}
+    stations = [
+        {"hostname": "phone", "is_wired": False, "ap_mac": "ap1", "radio": "na", "channel": 36, "signal": -54, "rssi": 40},
+        {"is_wired": False, "ap_mac": "ap2", "signal": -70},
+        {"hostname": "desktop", "is_wired": True, "signal": -20},
+    ]
+    placed = present_unifi([{"subsystem": "wan", "status": "down"}], [core, loft_ap, hall_ap, barn_ap], stations, "udm.lan")
+    assert placed["tone"] == "bad"
+    assert placed["status_label"] == "WAN down"
+    assert placed["switching"]["tone"] == "ok"
+    assert placed["wireless"]["tone"] == "ok"
+    assert placed["wireless"]["status"] == "Online"
+    assert placed["wireless"]["status_unit"] == "every access point"
+    assert placed["wireless"]["clients"] == 2
+    assert placed["wireless"]["online"] == 3
+    assert placed["wireless"]["aps"] == 3
+    assert summarize({"unifi": placed})["label"] == "Needs a look"
+    parents = {edge["to"]: edge["from"] for edge in placed["wireless"]["edges"]}
+    assert parents == {"ap1": "sw", "ap2": "ap1"}
+    assert next(edge for edge in placed["wireless"]["edges"] if edge["to"] == "ap1")["speed"] == 1000
+    assert "speed" not in next(edge for edge in placed["wireless"]["edges"] if edge["to"] == "ap2")
+    loft_row = next(row for row in placed["wireless"]["rows"] if row["name"] == "Loft")
+    assert loft_row["channel"] == "2.4 GHz ch 6 · 5 GHz ch auto"
+    assert loft_row["uplink"] == "Uplink port 1 · 1000 Mb/s → Core port 5"
+    assert loft_row["clients"] == "3 clients"
+    assert next(row for row in placed["wireless"]["rows"] if row["name"] == "Hall")["uplink"] == "Uplink port 2 → Loft"
+    mesh_port = present_unifi(
+        [],
+        [
+            {"name": "Loft", "mac": "ap1", "type": "uap", "state": 1},
+            {"name": "Hall", "mac": "ap2", "type": "uap", "state": 1, "uplink": {"uplink_mac": "ap1", "port_idx": -1, "up": True}},
+        ],
+        [],
+        "udm.lan",
+    )
+    assert next(row for row in mesh_port["wireless"]["rows"] if row["name"] == "Hall")["uplink"] == "Uplink → Loft"
+    assert next(row for row in placed["wireless"]["rows"] if row["name"] == "Barn")["channel"] == ""
+    assert next(row for row in placed["wireless"]["rows"] if row["name"] == "Barn")["uplink"] == "No uplink"
+    assert next(node for node in placed["wireless"]["nodes"] if node["name"] == "Barn")["note"] == "No uplink"
+    assert next(node for node in placed["wireless"]["nodes"] if node["name"] == "Loft")["note"] == loft_row["channel"]
+    assert {node["name"] for node in placed["wireless"]["nodes"] if node["kind"] == "switch"} == {"Core"}
+    assert placed["wireless"]["client_rows"] == [{"name": "phone", "meta": "Loft · 5 GHz ch 36", "signal": "-54 dBm"}]
+    assert placed["wireless"]["client_total"] == 1
+    assert placed["wireless"]["show_signal"] is True
+    assert placed["wireless"]["counters"] == [{"id": "ap1", "name": "Loft", "model": "U7-Pro", "rx": 100.0, "tx": 40.0}]
+    named_only = present_unifi([], [loft_ap], [{"hostname": "phone", "is_wired": False, "ap_mac": "ap1", "radio": "ng", "channel": 6}], "udm.lan")
+    assert named_only["wireless"]["show_signal"] is False
+    assert named_only["wireless"]["client_rows"][0]["signal"] == ""
+    rssi_only = present_unifi([], [loft_ap], [{"name": "tablet", "is_wired": False, "ap_mac": "ap1", "rssi": 41}], "udm.lan")
+    assert rssi_only["wireless"]["client_rows"][0]["signal"] == "41"
+    assert rssi_only["wireless"]["show_signal"] is True
+    many = [{"hostname": f"client-{index:02d}", "is_wired": False} for index in range(CLIENT_CAP + 1)]
+    capped = present_unifi([], [loft_ap], many, "udm.lan")
+    assert capped["wireless"]["client_total"] == CLIENT_CAP + 1
+    assert len(capped["wireless"]["client_rows"]) == CLIENT_CAP
+    assert capped["wireless"]["clients"] == CLIENT_CAP + 1
+    fallback = present_unifi(
+        [],
+        [{"name": "Loft", "mac": "ap1", "type": "uap", "state": 1}],
+        [{"hostname": "phone", "is_wired": False, "ap_mac": "ap1", "rx_bytes": 30, "tx_bytes": 10}],
+        "udm.lan",
+    )
+    assert fallback["wireless"]["counters"] == [{"id": "ap1", "name": "Loft", "model": "", "rx": 30.0, "tx": 10.0}]
+    plain = present_unifi([], [{"name": "Loft", "type": "uap", "state": 1}], [], "udm.lan")
+    assert plain["wireless"]["counters"] == []
+    WIFI_HISTORY.clear()
+    SWITCH_HISTORY.clear()
+    quiet_rates = with_wireless_history(placed)
+    assert "counters" not in quiet_rates["wireless"]
+    assert quiet_rates["wireless"]["throughput"]["name"] == "Loft"
+    assert quiet_rates["wireless"]["throughput"]["in"] == [None]
+    assert quiet_rates["wireless"]["throughput"]["out"] == [None]
+    assert SWITCH_HISTORY == []
+    WIFI_HISTORY.clear()
+    assert with_wireless_history(plain)["wireless"]["throughput"] is None
+    assert WIFI_HISTORY == []
+    busy_ap = switch_throughput([
+        {"t": 0.0, "aps": [
+            {"id": "ap1", "name": "Loft", "model": "U7-Pro", "rx": 0.0, "tx": 0.0},
+            {"id": "ap2", "name": "Hall", "model": "U6+", "rx": 0.0, "tx": 0.0},
+        ]},
+        {"t": 10.0, "aps": [
+            {"id": "ap1", "name": "Loft", "model": "U7-Pro", "rx": 100.0, "tx": 50.0},
+            {"id": "ap2", "name": "Hall", "model": "U6+", "rx": 5000.0, "tx": 1000.0},
+        ]},
+    ], "aps")
+    assert busy_ap["name"] == "Hall"
+    assert busy_ap["in"] == [None, 500]
+    assert busy_ap["out"] == [None, 100]
+    assert switch_throughput([{"t": 1.0, "aps": []}], "aps") is None
+    port_only = switching_graph([{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"up": True, "rx_bytes": 100, "tx_bytes": 40}, {"up": False, "rx_bytes": 5, "tx_bytes": 5}]}])
+    assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0}]
+    SWITCH_HISTORY.clear()
+    recorded = with_switch_history(wan_down)
+    assert "counters" not in recorded["switching"]
+    assert recorded["switching"]["throughput"]["name"] == "Rack"
+    assert recorded["switching"]["throughput"]["in"] == [None]
+    SWITCH_HISTORY.clear()
     off = present_dns({}, {"dnsmasq": {"enabled": "0"}}, {}, {}, {}, {}, {}, "fw.lan")
     assert off["tone"] == "idle"
     assert off["status_label"] == "Not enabled"
