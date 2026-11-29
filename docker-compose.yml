@@ -1,0 +1,17 @@
+# cp .env.example .env && docker compose up -d --build
+# http://localhost:8123
+# Host port 8123 because 8080 is already taken on this machine.
+
+services:
+  hearth:
+    build: .
+    ports:
+      - "8123:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HEARTH_CONFIG: /app/data/hearth.json
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

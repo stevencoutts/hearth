@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Hearth</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23071218'/%3E%3Crect x='1' y='1' width='14' height='14' fill='none' stroke='%233ee0f0' stroke-width='1'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #04070d;
+      --panel: rgba(7, 18, 30, 0.92);
+      --ink: #e7f7fb;
+      --muted: #7f9eab;
+      --faint: #4e6c78;
+      --line: rgba(80, 214, 232, 0.32);
+      --cyan: #3ee0f0;
+      --cyan-dim: rgba(62, 224, 240, 0.14);
+      --warn: #ff9a3c;
+      --bad: #ff5a4a;
+      --idle: #5d7682;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      min-height: 100%;
+      background:
+        radial-gradient(900px 420px at 78% -10%, rgba(0, 180, 210, 0.16), transparent 60%),
+        radial-gradient(700px 480px at 0% 100%, rgba(0, 90, 120, 0.12), transparent 55%),
+        var(--bg);
+      color: var(--ink);
+      font: 13px/1.35 "Segoe UI", "Avenir Next", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .shell {
+      min-height: 100vh;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 12px 14px 10px;
+    }
+    .top, .panel, .figure {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: inset 0 0 24px rgba(0, 170, 200, 0.05), 0 0 18px rgba(0, 140, 170, 0.06);
+      position: relative;
+    }
+    .top::before, .panel::before, .figure::before,
+    .top::after, .panel::after, .figure::after {
+      content: "";
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      pointer-events: none;
+      border-color: rgba(120, 230, 245, 0.85);
+      border-style: solid;
+    }
+    .top::before, .panel::before, .figure::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+    .top::after, .panel::after, .figure::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 8px 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+    }
+    .pipe { color: var(--faint); }
+    .summary {
+      margin: 0;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .summary.ok { color: var(--cyan); }
+    .summary.warn { color: var(--warn); }
+    .summary.bad { color: var(--bad); }
+    .clock { margin: 0; text-align: right; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .clock strong { display: block; color: var(--ink); font-size: 16px; font-weight: 560; letter-spacing: 0.04em; }
+    .stage {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr) 320px;
+      gap: 10px;
+    }
+    .panel { min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+    .panel h2, .figure h2 {
+      margin: 0 0 10px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid rgba(80, 214, 232, 0.18);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #9ad4e2;
+    }
+    #meters { display: flex; flex-direction: column; gap: 0; }
+    .meter { padding: 10px 0 12px; border-bottom: 1px solid rgba(80, 214, 232, 0.12); }
+    .meter:last-child { border-bottom: 0; padding-bottom: 0; }
+    .meter-top, .stat, .row, .event {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .meter-name { letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; color: var(--muted); }
+    .meter-state { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .meter-state.ok, .state.ok, .tag.ok { color: var(--cyan); }
+    .meter-state.warn, .state.warn, .tag.warn, .summary.warn { color: var(--warn); }
+    .meter-state.bad, .state.bad, .tag.bad { color: var(--bad); }
+    .meter-state.idle, .state.idle, .tag.idle { color: var(--idle); }
+    .track { margin-top: 8px; height: 4px; background: rgba(80, 214, 232, 0.12); }
+    .fill { height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 8px rgba(62, 224, 240, 0.8); }
+    .fill.warn { background: var(--warn); box-shadow: 0 0 8px rgba(255, 154, 60, 0.7); }
+    .fill.bad { background: var(--bad); box-shadow: 0 0 8px rgba(255, 90, 74, 0.7); }
+    .host, .hint, .warning, .meta, .empty {
+      margin: 6px 0 0;
+      color: var(--faint);
+      font-size: 11px;
+    }
+    .warning { color: var(--warn); }
+    .stats { margin-top: 8px; }
+    .stat { padding: 3px 0; color: var(--muted); font-size: 12px; }
+    .stat b, .figure .num { color: var(--ink); font-weight: 560; }
+    .center { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+    .figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .figure { padding: 10px 12px 12px; }
+    .figure .num {
+      margin: 4px 0 0;
+      font-size: 40px;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    .figure .num.ok { color: var(--cyan); }
+    .figure .num.warn { color: var(--warn); }
+    .figure .num.bad { color: var(--bad); }
+    .figure .num.idle { color: var(--idle); }
+    .unit { margin: 6px 0 0; color: var(--faint); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .lists { min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .lists .panel { display: flex; flex-direction: column; }
+    .rows { min-height: 0; overflow: auto; }
+    .group-title {
+      margin: 12px 0 0;
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+    .row { padding: 7px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .nm { min-width: 0; overflow-wrap: anywhere; }
+    .state { flex: none; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .events { min-height: 0; }
+    .event {
+      padding: 7px 0;
+      border-top: 1px solid rgba(80, 214, 232, 0.12);
+      font-size: 12px;
+    }
+    .event .who { min-width: 0; }
+    .src { color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .tag { flex: none; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--faint);
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    @media (max-width: 1100px) {
+      .shell { height: auto; }
+      .stage, .figures, .lists { grid-template-columns: 1fr; }
+      .figure .num { font-size: 32px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .fill { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <div class="brand">
+        <h1>HEARTH</h1>
+        <span class="pipe">|</span>
+        <p class="summary idle" id="summary">Reading the LAN…</p>
+      </div>
+      <p class="clock"><strong id="clock">–:–</strong><span id="ago"></span></p>
+    </header>
+    <div class="stage">
+      <section class="panel" id="meters" aria-label="System status">
+        <h2>System status</h2>
+        <p class="empty">Reading UniFi, OPNsense, and UNAS…</p>
+      </section>
+      <div class="center">
+        <div class="figures" id="figures"></div>
+        <div class="lists" id="lists"></div>
+      </div>
+      <section class="panel events" id="events" aria-label="Conditions">
+        <h2>Conditions</h2>
+        <p class="empty">Waiting for the first reading.</p>
+      </section>
+    </div>
+    <footer>
+      <span>Read only. Credentials stay in the container.</span>
+      <span id="fresh"></span>
+    </footer>
+  </div>
+  <script>
+    const summary = document.querySelector("#summary");
+    const clock = document.querySelector("#clock");
+    const ago = document.querySelector("#ago");
+    const fresh = document.querySelector("#fresh");
+    const meters = document.querySelector("#meters");
+    const figures = document.querySelector("#figures");
+    const lists = document.querySelector("#lists");
+    const events = document.querySelector("#events");
+    let updated = null;
+
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, value);
+      for (const child of children || []) {
+        if (child == null || child === "") continue;
+        node.append(child.nodeType ? child : document.createTextNode(child));
+      }
+      return node;
+    }
+
+    function tickClock() {
+      const now = new Date();
+      clock.textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (!updated) return;
+      const seconds = Math.max(0, Math.round((Date.now() - updated) / 1000));
+      ago.textContent = seconds < 5 ? "updated just now" : seconds < 60 ? "updated " + seconds + "s ago" : "updated " + Math.round(seconds / 60) + "m ago";
+    }
+
+    function numberIn(text) {
+      const match = String(text ?? "").match(/-?\d+(?:\.\d+)?/);
+      return match ? Number(match[0]) : null;
+    }
+
+    function realMeter(src) {
+      if (src.unit && src.unit.includes("%")) {
+        const value = numberIn(src.headline);
+        if (value != null && src.headline !== "–") {
+          return { pct: Math.max(0, Math.min(100, value)), caption: src.headline + "%" };
+        }
+      }
+      for (const stat of src.stats || []) {
+        const ratio = String(stat.value).match(/(\d+)\s*\/\s*(\d+)/);
+        if (ratio && Number(ratio[2]) > 0 && /device/i.test(stat.label)) {
+          return {
+            pct: Math.max(0, Math.min(100, (Number(ratio[1]) / Number(ratio[2])) * 100)),
+            caption: stat.value,
+          };
+        }
+      }
+      const cpu = (src.stats || []).find((stat) => stat.label === "CPU");
+      const cpuValue = cpu ? numberIn(cpu.value) : null;
+      if (cpuValue != null) return { pct: Math.max(0, Math.min(100, cpuValue)), caption: "CPU " + cpu.value };
+      return null;
+    }
+
+    function meter(src) {
+      const known = realMeter(src);
+      const width = known ? known.pct : (src.configured && src.tone !== "idle" ? 100 : 0);
+      return {
+        width,
+        caption: known ? known.caption : src.status_label,
+        tone: src.configured ? src.tone : "idle",
+      };
+    }
+
+    function conditions(sources) {
+      const rows = [];
+      for (const src of Object.values(sources)) {
+        if (!src.configured) {
+          rows.push({ tone: "idle", source: src.product, text: "Not configured", state: "Waiting" });
+          continue;
+        }
+        if (!src.ok) {
+          rows.push({ tone: "bad", source: src.product, text: src.hint || src.status_label, state: "Unreachable" });
+        } else if (src.tone === "warn" || src.tone === "bad") {
+          rows.push({ tone: src.tone, source: src.product, text: src.status_label, state: src.status_label });
+        }
+        if (src.warning) rows.push({ tone: "warn", source: src.product, text: src.warning, state: "Partial" });
+        for (const group of src.groups || []) {
+          for (const row of group.rows || []) {
+            if (row.tone !== "bad" && row.tone !== "warn") continue;
+            const detail = row.meta ? row.name + " · " + row.meta : row.name;
+            rows.push({ tone: row.tone, source: src.product, text: detail, state: row.state || group.title });
+          }
+        }
+      }
+      const trouble = rows.filter((row) => row.tone === "bad" || row.tone === "warn");
+      if (!trouble.length && Object.values(sources).every((src) => src.configured && src.ok)) {
+        return [{ tone: "ok", source: "Hearth", text: "No offline devices, down gateways, or unhealthy disks", state: "Clear" }];
+      }
+      return rows;
+    }
+
+    function renderMeters(sources) {
+      const head = el("h2", {}, ["System status"]);
+      const body = [head];
+      for (const key of ["unifi", "opnsense", "unas"]) {
+        const src = sources[key];
+        const bar = meter(src);
+        const block = el("div", { class: "meter" }, [
+          el("div", { class: "meter-top" }, [
+            el("span", { class: "meter-name" }, [src.product]),
+            el("span", { class: "meter-state " + bar.tone }, [bar.caption]),
+          ]),
+          el("div", { class: "track" }, [
+            el("div", { class: "fill " + bar.tone, style: "width:" + bar.width + "%" }),
+          ]),
+        ]);
+        if (src.host) block.append(el("p", { class: "host" }, [src.host]));
+        if (src.hint) block.append(el("p", { class: "hint" }, [src.hint]));
+        if (src.warning) block.append(el("p", { class: "warning" }, [src.warning]));
+        if (src.stats && src.stats.length) {
+          const box = el("div", { class: "stats" });
+          for (const stat of src.stats) {
+            box.append(el("div", { class: "stat" }, [el("span", {}, [stat.label]), el("b", {}, [stat.value])]));
+          }
+          block.append(box);
+        }
+        body.push(block);
+      }
+      meters.replaceChildren(...body);
+    }
+
+    function renderFigures(sources) {
+      figures.replaceChildren();
+      for (const key of ["unifi", "opnsense", "unas"]) {
+        const src = sources[key];
+        figures.append(el("article", { class: "figure" }, [
+          el("h2", {}, [src.kicker]),
+          el("p", { class: "num " + (src.configured ? src.tone : "idle") }, [src.headline]),
+          el("p", { class: "unit" }, [src.product + " · " + src.unit]),
+        ]));
+      }
+    }
+
+    function renderList(title, groups) {
+      const panel = el("section", { class: "panel" }, [el("h2", {}, [title])]);
+      const body = el("div", { class: "rows" });
+      const present = (groups || []).filter((group) => group.rows && group.rows.length);
+      if (!present.length) {
+        body.append(el("p", { class: "empty" }, ["Nothing reported"]));
+      }
+      present.forEach((group, index) => {
+        if (present.length > 1) body.append(el("p", { class: "group-title" }, [group.title]));
+        for (const row of group.rows) {
+          body.append(el("div", { class: "row" }, [
+            el("div", { class: "who" }, [
+              el("div", { class: "nm" }, [row.name]),
+              row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
+            ]),
+            el("div", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
+          ]));
+        }
+        if (index === 0 && present.length === 1) return;
+      });
+      panel.append(body);
+      return panel;
+    }
+
+    function renderLists(sources) {
+      const unifi = sources.unifi.groups || [];
+      const firewall = sources.opnsense.groups || [];
+      const storage = sources.unas.groups || [];
+      lists.replaceChildren(
+        renderList("Devices", unifi),
+        renderList("Gateways", firewall),
+        renderList("Storage", storage),
+      );
+    }
+
+    function renderEvents(sources) {
+      const head = el("h2", {}, ["Conditions"]);
+      const body = [head];
+      for (const row of conditions(sources)) {
+        body.push(el("div", { class: "event" }, [
+          el("div", { class: "who" }, [
+            el("div", { class: "src" }, [row.source]),
+            el("div", { class: "nm" }, [row.text]),
+          ]),
+          el("div", { class: "tag " + row.tone }, [row.state]),
+        ]));
+      }
+      events.replaceChildren(...body);
+    }
+
+    function render(data) {
+      summary.textContent = data.summary.label;
+      summary.className = "summary " + data.summary.tone;
+      updated = new Date(data.updated).getTime();
+      fresh.textContent = "Collected " + new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      renderMeters(data.sources);
+      renderFigures(data.sources);
+      renderLists(data.sources);
+      renderEvents(data.sources);
+      tickClock();
+    }
+
+    async function load() {
+      try {
+        const response = await fetch("/api/status", { cache: "no-store" });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        render(await response.json());
+      } catch (err) {
+        summary.textContent = "Status unread";
+        summary.className = "summary bad";
+      }
+    }
+
+    setInterval(tickClock, 1000);
+    tickClock();
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>
