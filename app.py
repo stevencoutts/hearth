@@ -2018,6 +2018,44 @@ def face_slot(slot: int, slots: list[int]) -> int | None:
     return None
 
 
+def port_face(kind: str) -> str:
+    """Map the UNAS interface kind onto the two faceplate connectors.
+
+    device-info names them: interface "ethernet" is the RJ45, "sfp+" is the SFP+.
+    Anything else stays unmapped so the page can show the name instead of guessing.
+    """
+    token = kind.strip().lower().replace(" ", "")
+    if token in {"ethernet", "rj45"}:
+        return "rj45"
+    if token in {"sfp+", "sfp", "sfpplus"}:
+        return "sfp"
+    return ""
+
+
+def face_ports(info: dict | None) -> list[dict]:
+    info = info or {}
+    raw = info.get("networkInterfaces")
+    if not isinstance(raw, list):
+        return []
+    ports = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("interface") or "").strip()
+        name = str(item.get("interfaceName") or "").strip()
+        if not kind and not name:
+            continue
+        ports.append(
+            {
+                "name": name,
+                "kind": kind,
+                "face": port_face(kind),
+                "up": item.get("connected") is True,
+            }
+        )
+    return ports
+
+
 def face_bays(disks: list) -> list[dict]:
     prepared = []
     numbers = []
@@ -2199,6 +2237,7 @@ def present_unas(storage: dict | None, info: dict | None, drives: list | None, n
         groups=groups,
     )
     presented["bays"] = face_bays(disks)
+    presented["ports"] = face_ports(info)
     return presented
 
 
@@ -4345,6 +4384,43 @@ def self_test() -> None:
     assert storage["groups"][0]["rows"][0]["name"] == "Bay 1"
     assert storage["groups"][1]["rows"][0]["name"] == "media"
     assert storage["bays"] == [{"slot": 1, "model": "WDC", "temp": "41°", "state": "Optimal", "tone": "ok"}]
+    assert storage["ports"] == []
+    linked = present_unas(
+        {"pools": [], "disks": []},
+        {
+            "name": "nas",
+            "model": "UNAS Pro",
+            "networkInterfaces": [
+                {"interface": "ethernet", "interfaceName": "enp0s1", "connected": False, "mac": "aa:bb:cc:dd:ee:ff", "address": "192.0.2.10"},
+                {"interface": "sfp+", "interfaceName": "enp0s2", "connected": True, "linkSpeed": "10 GbE", "mac": "11:22:33:44:55:66", "address": "192.0.2.11"},
+                {"interface": "other", "interfaceName": "mystery0", "connected": True},
+            ],
+        },
+        None,
+        None,
+        "unas.lan",
+    )
+    assert linked["ports"] == [
+        {"name": "enp0s1", "kind": "ethernet", "face": "rj45", "up": False},
+        {"name": "enp0s2", "kind": "sfp+", "face": "sfp", "up": True},
+        {"name": "mystery0", "kind": "other", "face": "", "up": True},
+    ]
+    linked_blob = json.dumps(linked["ports"])
+    assert "192.0.2" not in linked_blob
+    assert "aa:bb" not in linked_blob
+    assert "11:22" not in linked_blob
+    assert [port["up"] for port in face_ports({
+        "networkInterfaces": [
+            {"interface": "ethernet", "interfaceName": "enp0s1", "connected": True},
+            {"interface": "sfp+", "interfaceName": "enp0s2", "connected": True},
+        ]
+    })] == [True, True]
+    assert [port["up"] for port in face_ports({
+        "networkInterfaces": [
+            {"interface": "ethernet", "interfaceName": "enp0s1", "connected": False},
+            {"interface": "sfp+", "interfaceName": "enp0s2", "connected": False},
+        ]
+    })] == [False, False]
     shifted = face_bays(
         [
             {"slotId": 0, "model": "A", "state": "optimal"},
