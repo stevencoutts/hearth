@@ -113,6 +113,7 @@
     .chassis { width: 560px; max-width: 100%; }
     .chassis svg { width: 100%; height: auto; display: block; }
     .dns-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .pihole-status { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .dns-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
     .dns-tabs button.on { color: var(--cyan); border-color: var(--cyan); }
     .dns-tools { display: flex; gap: 8px; align-items: center; }
@@ -174,7 +175,7 @@
       .num, .heroes .num, .heroes .figure.emph .num, .heroes .read.emph .num { font-size: 26px; }
       .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
       .board { flex: none; height: auto; }
-      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row, .dns-counts { grid-template-columns: 1fr; }
+      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row, .dns-counts, .pihole-status { grid-template-columns: 1fr; }
       .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sections.fit { grid-template-rows: none; flex: none; }
       .topology .topo { height: 420px; flex: none; }
@@ -219,6 +220,13 @@
     const page = document.querySelector("#page");
     let updated = null;
     let adminReady = false;
+    let statusData = null;
+
+    function redraw() {
+      if (!statusData || location.pathname === "/admin") return;
+      const draw = PAGES[location.pathname] || renderSecurity;
+      page.replaceChildren(draw(statusData));
+    }
 
     function el(tag, attrs, children) {
       const node = document.createElement(tag);
@@ -1321,7 +1329,7 @@
           dnsView.limit = 20;
           dnsView.form = null;
           dnsView.error = "";
-          page.replaceChildren(dnsManager(src));
+          redraw();
         });
         tabs.append(button);
       });
@@ -1331,14 +1339,14 @@
       const rows = ((src.sections || {})[section] || []).filter((row) => !dnsView.query || dnsHay(section, row).includes(dnsView.query.toLowerCase()));
       const panel = el("section", { class: "panel" });
       const tools = el("div", { class: "dns-tools" }, [
-        el("input", { type: "search", value: dnsView.query, placeholder: "Filter", "aria-label": "Filter " + section }),
+        el("input", { type: "search", value: dnsView.query, placeholder: "Filter", "aria-label": "Filter " + section, "data-dns-filter": "1" }),
       ]);
       if (kind) {
         const add = el("button", { type: "button" }, ["Add"]);
         add.addEventListener("click", () => {
           dnsView.form = { section, row: {} };
           dnsView.error = "";
-          page.replaceChildren(dnsManager(src));
+          redraw();
         });
         tools.append(add);
       }
@@ -1346,8 +1354,8 @@
       tools.querySelector("input").addEventListener("input", (event) => {
         dnsView.query = event.target.value;
         dnsView.limit = 20;
-        page.replaceChildren(dnsManager(src));
-        const field = page.querySelector(".dns-tools input");
+        redraw();
+        const field = page.querySelector("[data-dns-filter]");
         if (field) {
           field.focus();
           const end = field.value.length;
@@ -1369,7 +1377,7 @@
         cancel.addEventListener("click", () => {
           dnsView.form = null;
           dnsView.error = "";
-          page.replaceChildren(dnsManager(src));
+          redraw();
         });
         form.append(el("div", { class: "dns-tools" }, [save, cancel]));
         form.addEventListener("submit", async (event) => {
@@ -1401,7 +1409,7 @@
           edit.addEventListener("click", () => {
             dnsView.form = { section, row: Object.assign({}, row) };
             dnsView.error = "";
-            page.replaceChildren(dnsManager(src));
+            redraw();
           });
           const remove = el("button", { type: "button", class: "ghost" }, ["Delete"]);
           remove.addEventListener("click", async () => {
@@ -1412,7 +1420,7 @@
               await load();
             } catch (err) {
               dnsView.error = err.message || "Could not delete";
-              page.replaceChildren(dnsManager(src));
+              redraw();
             }
           });
           actions.append(edit, remove);
@@ -1433,7 +1441,7 @@
               },
             };
             dnsView.error = "";
-            page.replaceChildren(dnsManager(src));
+            redraw();
           });
           actions.append(reserve);
         }
@@ -1446,7 +1454,7 @@
         const more = el("button", { type: "button", class: "ghost" }, ["Show more"]);
         more.addEventListener("click", () => {
           dnsView.limit += 20;
-          page.replaceChildren(dnsManager(src));
+          redraw();
         });
         panel.append(more);
       }
@@ -1467,11 +1475,276 @@
       return payload;
     }
 
+    const piholeView = { allow: "", deny: "", records: "", limit: { allow: 20, deny: 20, records: 20 }, form: null, error: "" };
+
+    function snapshotWhen(stamp) {
+      if (!stamp) return "";
+      const when = new Date(stamp);
+      if (Number.isNaN(when.getTime())) return "";
+      return when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    async function commitPihole(path, method, body) {
+      const response = await fetch(path, {
+        method,
+        headers: method === "DELETE" ? {} : { "Content-Type": "application/json" },
+        body: method === "DELETE" ? undefined : JSON.stringify(body || {}),
+      });
+      let payload = {};
+      try { payload = await response.json(); } catch (err) { payload = {}; }
+      if (!response.ok) throw new Error(payload.error || "Could not save");
+      return payload;
+    }
+
+    function piholeDomains(src, kind, title) {
+      const panel = el("section", { class: "panel" });
+      panel.append(el("h2", {}, [title]));
+      const query = piholeView[kind] || "";
+      const rows = (src[kind] || []).filter((domain) => !query || String(domain).toLowerCase().indexOf(query.toLowerCase()) >= 0);
+      const input = el("input", { type: "search", value: query, placeholder: "Filter", "aria-label": "Filter " + title, "data-pihole-filter": kind });
+      input.addEventListener("input", () => {
+        piholeView[kind] = input.value;
+        piholeView.limit[kind] = 20;
+        redraw();
+        const field = page.querySelector('[data-pihole-filter="' + kind + '"]');
+        if (field) {
+          field.focus();
+          field.setSelectionRange(field.value.length, field.value.length);
+        }
+      });
+      const add = el("button", { type: "button" }, ["Add"]);
+      add.addEventListener("click", () => {
+        piholeView.form = { kind, row: {} };
+        piholeView.error = "";
+        redraw();
+      });
+      panel.append(el("div", { class: "dns-tools" }, [input, add]));
+      if (piholeView.form && piholeView.form.kind === kind) {
+        const form = el("form", { class: "dns-form" });
+        const field = el("input", { name: "domain", value: "", placeholder: "example.com" });
+        const error = el("p", { class: "error" }, [piholeView.error || ""]);
+        const save = el("button", { type: "submit" }, ["Add"]);
+        const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+        cancel.addEventListener("click", () => {
+          piholeView.form = null;
+          piholeView.error = "";
+          redraw();
+        });
+        form.append(el("label", {}, ["Domain", field]), error, el("div", { class: "dns-tools" }, [save, cancel]));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const domain = field.value.trim();
+          try {
+            await commitPihole("/api/pihole/" + kind, "POST", { domain });
+            const list = src[kind] || (src[kind] = []);
+            if (list.indexOf(domain) < 0) list.push(domain);
+            piholeView.form = null;
+            piholeView.error = "";
+            redraw();
+          } catch (err) {
+            piholeView.error = err.message || "Could not save";
+            error.textContent = piholeView.error;
+          }
+        });
+        panel.append(form);
+      }
+      const shown = rows.slice(0, piholeView.limit[kind] || 20);
+      if (!shown.length) panel.append(el("p", { class: "empty" }, [query ? "Nothing matches" : "Nothing here"]));
+      shown.forEach((domain) => {
+        const remove = el("button", { type: "button", class: "ghost" }, ["Delete"]);
+        remove.addEventListener("click", async () => {
+          if (!window.confirm("Delete " + domain + "?")) return;
+          try {
+            await commitPihole("/api/pihole/" + kind + "/" + encodeURIComponent(domain), "DELETE");
+            src[kind] = (src[kind] || []).filter((item) => item !== domain);
+            piholeView.error = "";
+            redraw();
+          } catch (err) {
+            piholeView.error = err.message || "Could not delete";
+            redraw();
+          }
+        });
+        panel.append(el("div", { class: "row" }, [el("div", { class: "nm" }, [domain]), remove]));
+      });
+      if (rows.length > shown.length) {
+        const more = el("button", { type: "button", class: "ghost" }, ["Show more"]);
+        more.addEventListener("click", () => {
+          piholeView.limit[kind] += 20;
+          redraw();
+        });
+        panel.append(more);
+      }
+      return panel;
+    }
+
+    function piholeRecords(src) {
+      const panel = el("section", { class: "panel" });
+      panel.append(el("h2", {}, ["Local DNS"]));
+      const query = piholeView.records || "";
+      const rows = (src.records || []).filter((row) => !query || (row.host + " " + row.ip).toLowerCase().indexOf(query.toLowerCase()) >= 0);
+      const input = el("input", { type: "search", value: query, placeholder: "Filter", "aria-label": "Filter local DNS", "data-pihole-filter": "records" });
+      input.addEventListener("input", () => {
+        piholeView.records = input.value;
+        piholeView.limit.records = 20;
+        redraw();
+        const field = page.querySelector('[data-pihole-filter="records"]');
+        if (field) {
+          field.focus();
+          field.setSelectionRange(field.value.length, field.value.length);
+        }
+      });
+      const add = el("button", { type: "button" }, ["Add"]);
+      add.addEventListener("click", () => {
+        piholeView.form = { kind: "records", row: {} };
+        piholeView.error = "";
+        redraw();
+      });
+      panel.append(el("div", { class: "dns-tools" }, [input, add]));
+      if (piholeView.form && piholeView.form.kind === "records") {
+        const draft = piholeView.form.row || {};
+        const form = el("form", { class: "dns-form" });
+        const host = el("input", { name: "host", value: draft.host || "" });
+        const ip = el("input", { name: "ip", value: draft.ip || "" });
+        const error = el("p", { class: "error" }, [piholeView.error || ""]);
+        const save = el("button", { type: "submit" }, [draft.host ? "Save" : "Add"]);
+        const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+        cancel.addEventListener("click", () => {
+          piholeView.form = null;
+          piholeView.error = "";
+          redraw();
+        });
+        form.append(el("label", {}, ["Hostname", host]), el("label", {}, ["IP", ip]), error, el("div", { class: "dns-tools" }, [save, cancel]));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const body = {
+            host: host.value.trim(),
+            ip: ip.value.trim(),
+            previous_host: draft.previous_host || "",
+            previous_ip: draft.previous_ip || "",
+          };
+          try {
+            await commitPihole("/api/pihole/record", "POST", body);
+            let records = (src.records || []).filter((item) => item.host !== (draft.previous_host || body.host) || item.ip !== (draft.previous_ip || body.ip));
+            if (draft.previous_host) records = records.filter((item) => item.host !== draft.previous_host || item.ip !== draft.previous_ip);
+            if (!records.some((item) => item.host === body.host && item.ip === body.ip)) records.push({ host: body.host, ip: body.ip });
+            src.records = records;
+            piholeView.form = null;
+            piholeView.error = "";
+            redraw();
+          } catch (err) {
+            piholeView.error = err.message || "Could not save";
+            error.textContent = piholeView.error;
+          }
+        });
+        panel.append(form);
+      }
+      const shown = rows.slice(0, piholeView.limit.records || 20);
+      if (!shown.length) panel.append(el("p", { class: "empty" }, [query ? "Nothing matches" : "Nothing here"]));
+      shown.forEach((row) => {
+        const actions = el("div", { class: "dns-tools" });
+        const edit = el("button", { type: "button", class: "ghost" }, ["Edit"]);
+        edit.addEventListener("click", () => {
+          piholeView.form = { kind: "records", row: { host: row.host, ip: row.ip, previous_host: row.host, previous_ip: row.ip } };
+          piholeView.error = "";
+          redraw();
+        });
+        const remove = el("button", { type: "button", class: "ghost" }, ["Delete"]);
+        remove.addEventListener("click", async () => {
+          if (!window.confirm("Delete " + row.host + "?")) return;
+          try {
+            await commitPihole("/api/pihole/record/" + encodeURIComponent(row.ip) + "/" + encodeURIComponent(row.host), "DELETE");
+            src.records = (src.records || []).filter((item) => item.host !== row.host || item.ip !== row.ip);
+            piholeView.error = "";
+            redraw();
+          } catch (err) {
+            piholeView.error = err.message || "Could not delete";
+            redraw();
+          }
+        });
+        actions.append(edit, remove);
+        panel.append(el("div", { class: "row" }, [
+          el("div", {}, [el("div", { class: "nm" }, [row.host]), el("div", { class: "meta" }, [row.ip])]),
+          actions,
+        ]));
+      });
+      if (rows.length > shown.length) {
+        const more = el("button", { type: "button", class: "ghost" }, ["Show more"]);
+        more.addEventListener("click", () => {
+          piholeView.limit.records += 20;
+          redraw();
+        });
+        panel.append(more);
+      }
+      return panel;
+    }
+
+    function piholeSection(src) {
+      src = src || {};
+      if (!src.configured) {
+        return el("section", { class: "panel quiet" }, [
+          el("h2", {}, ["Pi-hole"]),
+          el("p", { class: "empty" }, [src.hint || "Pi-hole is not configured."]),
+        ]);
+      }
+      if (!src.ok) {
+        const panel = el("section", { class: "panel" }, [
+          el("h2", {}, ["Pi-hole"]),
+          el("p", { class: "state " + (src.tone || "bad") }, [src.status_label || "Unreachable"]),
+        ]);
+        if (src.host) panel.append(el("p", { class: "host" }, [src.host]));
+        if (src.hint) panel.append(el("p", { class: src.hint.indexOf("refused") >= 0 ? "error" : "hint" }, [src.hint]));
+        return panel;
+      }
+      const wrap = el("div", { class: "board" });
+      const panel = el("section", { class: "panel" });
+      panel.append(el("h2", {}, ["Pi-hole"]));
+      const blocking = src.blocking;
+      const counts = el("div", { class: "dns-counts pihole-status" });
+      counts.append(figure("Blocking", blocking == null ? "—" : (blocking ? "On" : "Off"), blocking ? "ok" : "idle", ""));
+      counts.append(figure("Queries", src.queries == null ? "—" : String(src.queries), "ok", ""));
+      counts.append(figure("Blocked", src.blocked == null ? "—" : String(src.blocked), "ok", ""));
+      const pct = src.percent == null ? "—" : (Number(src.percent) % 1 === 0 ? String(Math.round(Number(src.percent))) : String(src.percent)) + "%";
+      counts.append(figure("Percent", pct, "ok", ""));
+      panel.append(counts);
+      const bits = [];
+      if (src.host) bits.push(src.host);
+      if (src.api === "v5" || src.api === "v6") bits.push(src.api);
+      const when = snapshotWhen(src.taken);
+      if (when) bits.push("Snapshot " + when);
+      if (bits.length) panel.append(el("p", { class: "host" }, [bits.join(" · ")]));
+      if (blocking != null) {
+        const button = el("button", { type: "button" }, [blocking ? "Turn blocking off" : "Turn blocking on"]);
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            await commitPihole("/api/pihole/blocking", "POST", { blocking: !blocking });
+            src.blocking = !blocking;
+            src.status_label = src.blocking ? "On" : "Off";
+            src.tone = "ok";
+            piholeView.error = "";
+            redraw();
+          } catch (err) {
+            piholeView.error = err.message || "Could not save";
+            redraw();
+          }
+        });
+        panel.append(el("div", { class: "dns-tools" }, [button]));
+      }
+      if (piholeView.error && !piholeView.form) panel.append(el("p", { class: "error" }, [piholeView.error]));
+      wrap.append(panel, piholeDomains(src, "allow", "Allow"), piholeDomains(src, "deny", "Deny"));
+      if (src.local_dns) wrap.append(piholeRecords(src));
+      else wrap.append(el("p", { class: "empty" }, ["This Pi-hole has no local DNS API."]));
+      return wrap;
+    }
+
     function renderDns(data) {
-      const src = data.sources.dns;
+      const board = el("div", { class: "board" });
+      const src = (data.sources && data.sources.dns) || {};
       const quiet = !src.configured || src.headline === "Off" || ["Not enabled", "Not installed", "Not set", "No permission", "Not reported"].includes(src.status_label);
-      if (quiet || !src.ok || !src.manage) return idlePanel(src, "DNS & DHCP · Dnsmasq");
-      return dnsManager(src);
+      if (quiet || !src.ok || !src.manage) board.append(idlePanel(src, "DNS & DHCP · Dnsmasq"));
+      else board.append(dnsManager(src));
+      board.append(piholeSection((data.sources && data.sources.pihole) || {}));
+      return board;
     }
 
     function reportedBays(src) {
@@ -1772,6 +2045,7 @@
           el("option", { value: "unifi" }, ["UniFi"]),
           el("option", { value: "opnsense" }, ["OPNsense"]),
           el("option", { value: "unas" }, ["UNAS Pro"]),
+          el("option", { value: "pihole" }, ["Pi-hole"]),
         ])]),
         field("url", "URL"),
         field("site", "Site"),
@@ -1794,8 +2068,10 @@
         for (const name of ["site", "api_key", "key", "secret", "user", "password"]) {
           form.querySelector('[data-field="' + name + '"]').hidden = true;
         }
-        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : ["site", "api_key", "user", "password"];
+        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : app === "pihole" ? ["password", "api_key"] : ["site", "api_key", "user", "password"];
         for (const name of visible) form.querySelector('[data-field="' + name + '"]').hidden = false;
+        const passwordLabel = form.querySelector('[data-field="password"]');
+        if (passwordLabel && passwordLabel.firstChild) passwordLabel.firstChild.textContent = app === "pihole" ? "App password" : "Password";
       };
       form.app.addEventListener("change", show);
       show();
@@ -1824,6 +2100,7 @@
     }
 
     function render(data) {
+      statusData = data;
       summary.textContent = data.summary.label;
       summary.className = "summary " + data.summary.tone;
       updated = data.updated ? new Date(data.updated).getTime() : null;

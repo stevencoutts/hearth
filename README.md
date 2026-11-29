@@ -1,6 +1,6 @@
 # Hearth
 
-Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. A background poll talks to those consoles. The status pages only read PostgreSQL. Admin is the only page that writes connection settings, and it writes them on this host, not in the database.
+Local Docker dashboard for UniFi, OPNsense, Pi-hole, and UNAS Pro. A background poll talks to those consoles. The status pages only read PostgreSQL. Admin writes connection settings on this host, not in the database. DNS writes go to the firewall or to Pi-hole, then the poller refreshes.
 
 `/` redirects to `/security`. The page calls `/api/status` every 15 seconds. The poller uses the same interval and does not run faster.
 
@@ -9,11 +9,11 @@ Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. A background poll talk
 - **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table. Gateway delay, interfaces, high availability, and the live firewall log follow.
 - **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
 - **Wireless** (`/wireless`) — UniFi wireless client count, the uplink tree, and a Wi-Fi experience chart beside it from client signal.
-- **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. One section at a time: records, DHCP reservations, ranges, forwards, and active leases. Records and reservations are the same host overrides; a reservation is a host that has a MAC. Add, edit, and delete those four, and turn a lease into a reservation. Leases themselves stay read-only. Turned off or not installed stays an empty state with no add buttons. Writes go to the configured firewall, then the poller refreshes the snapshot. The API key needs Services: Dnsmasq DNS/DHCP.
+- **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. One section at a time: records, DHCP reservations, ranges, forwards, and active leases. Records and reservations are the same host overrides; a reservation is a host that has a MAC. Add, edit, and delete those four, and turn a lease into a reservation. Leases themselves stay read-only. Turned off or not installed stays an empty state with no add buttons. Writes go to the configured firewall, then the poller refreshes the snapshot. The API key needs Services: Dnsmasq DNS/DHCP. Pi-hole is its own section under that: blocking on or off, query and blocked counts from the latest snapshot, allow and deny lists, and local DNS records when that API exists. No Pi-hole configured stays a quiet empty state.
 - **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. A chassis about 560px wide draws the screen on the left, bays 1–3 across the top, the RJ45 and SFP+ ports at the top right, and bays 4–7 along the bottom. Healthy bays glow green. A port glows green only when the stored device-info snapshot says that interface is connected. Bay slots are stored with the snapshot.
-- **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, and UNAS Pro connections.
+- **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, UNAS Pro, and Pi-hole connections. Pi-hole takes a base URL and either a v6 app password or a v5 API key.
 
-A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look.
+A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. UniFi's WAN health subsystem does not mark the UniFi card bad or raise the header when it is not ok or unknown. An offline UniFi device or an OPNsense gateway that is down still shows as Degraded, and a failed UniFi poll still shows as Needs a look. A Pi-hole that cannot be reached stays on the DNS page and does not change the header. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look.
 
 ## Run
 
@@ -34,7 +34,7 @@ Set them in `.env` (see `.env.example`) or on the Admin page. Admin stores them 
 
 ## Database
 
-Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, UNAS, and the HA peer) and `history` (chart samples, capped around 30). API keys and passwords stay in `data/hearth.json` and `.env`.
+Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, Pi-hole, UNAS, and the HA peer) and `history` (chart samples, capped around 30). API keys and passwords stay in `data/hearth.json` and `.env`.
 
 Local defaults, only for this network, are database `hearth`, user `hearth`, and password `hearth-local`. Override `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `DATABASE_URL` in `.env`. The named volume `postgres-data` keeps the database across rebuilds.
 
@@ -46,11 +46,13 @@ OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsens
 
 UNAS Pro needs `UNAS_URL` and `UNAS_API_KEY`, or `UNAS_USER` and `UNAS_PASSWORD`. An API key reads pools and disks. A local username and password also lists shares.
 
+Pi-hole needs `PIHOLE_URL` and either `PIHOLE_PASSWORD` (v6 app password, tried first) or `PIHOLE_API_KEY` (v5, used when a key is set). Admin stores those in `data/hearth.json`. A field left out of the file falls back to `.env`.
+
 Admin is not a login gate. Anyone who can open the published port can change the keys.
 
 ## Certificates
 
-Hearth does not verify the consoles' TLS certificates. UniFi, OPNsense, and UNAS Pro ship self-signed certificates, and the client leaves verification off (`ssl.CERT_NONE`, hostname checks disabled).
+Hearth does not verify the consoles' TLS certificates. UniFi, OPNsense, UNAS Pro, and Pi-hole ship self-signed certificates, and the client leaves verification off (`ssl.CERT_NONE`, hostname checks disabled).
 
 ## License
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hearth: one read-only page for UniFi, OPNsense, and UNAS Pro."""
+"""Hearth: one page for UniFi, OPNsense, Pi-hole, and UNAS Pro."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 
 INDEX = Path(__file__).with_name("index.html")
 CONFIG_PATH = Path(os.environ.get("HEARTH_CONFIG", "/app/data/hearth.json"))
@@ -64,9 +64,13 @@ APPS = {
             "password": "UNAS_PASSWORD",
         },
     },
+    "pihole": {
+        "label": "Pi-hole",
+        "env": {"url": "PIHOLE_URL", "password": "PIHOLE_PASSWORD", "api_key": "PIHOLE_API_KEY"},
+    },
 }
 
-# ponytail: TLS verify off. These consoles ship self-signed certs. Pin a CA when you have one.
+# ponytail: TLS verify off. UniFi, OPNsense, UNAS, and Pi-hole ship self-signed certs. Pin a CA when you have one.
 SSL_CTX = ssl.create_default_context()
 SSL_CTX.check_hostname = False
 SSL_CTX.verify_mode = ssl.CERT_NONE
@@ -133,6 +137,8 @@ def mask_secret(value: str) -> str:
 def secret_of(app: str, block: dict) -> str:
     if app == "opnsense":
         return str(block.get("secret") or "")
+    if app == "pihole":
+        return str(block.get("password") or block.get("api_key") or "")
     return str(block.get("api_key") or block.get("password") or "")
 
 
@@ -141,6 +147,8 @@ def block_configured(app: str, block: dict) -> bool:
         return False
     if app == "opnsense":
         return bool(str(block.get("key") or "").strip() and str(block.get("secret") or "").strip())
+    if app == "pihole":
+        return bool(str(block.get("password") or "").strip() or str(block.get("api_key") or "").strip())
     return bool(str(block.get("api_key") or "").strip() or (str(block.get("user") or "").strip() and str(block.get("password") or "").strip()))
 
 
@@ -1185,11 +1193,11 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
     if wan_ip or wan_name:
         stats.insert(0, {"label": "WAN", "value": str(wan_ip or wan_name)})
 
-    if wan_status and wan_status != "ok":
-        tone, label = "bad", "WAN down"
-    elif any(device_tone(item) == "bad" for item in devices):
+    # UniFi's wan subsystem is not the WAN. A false "down" was alarming the header
+    # while every device was online. OPNsense owns that check.
+    if any(device_tone(item) == "bad" for item in devices):
         tone, label = "warn", "Device offline"
-    elif wan_status == "ok" or devices or clients:
+    elif devices or clients:
         tone, label = "ok", "WAN online" if wan_status == "ok" else "Online"
     else:
         tone, label = "warn", "No data"
@@ -1236,6 +1244,7 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
     )
     presented["switching"] = graph
     presented["wireless"] = wireless_view(devices, clients)
+    presented["wan_status"] = wan_status
     return presented
 
 
@@ -2719,6 +2728,542 @@ def apply_dns(kind: str, action: str, uuid: str, fields: dict) -> dict:
     return saved
 
 
+_PIHOLE = {"url": "", "sid": ""}
+_PIHOLE_LOCK = threading.Lock()
+_DOMAIN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+class PiholeError(ValueError):
+    def __init__(self, message: str, code: int = 400):
+        super().__init__(message)
+        self.code = code
+
+
+def _pihole_call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
+    try:
+        return Client(headers).call(method, url, body)
+    except Exception as exc:
+        raise PiholeError(tidy_error(exc)) from exc
+
+
+def _v6_login(url: str, password: str) -> str:
+    code, raw = _pihole_call("POST", url + "/api/auth", {"password": password})
+    body = json_body(raw)
+    session = body.get("session") if isinstance(body, dict) else None
+    sid = str(session.get("sid") or "") if isinstance(session, dict) else ""
+    if code == 404:
+        raise PiholeError("Not this API", 404)
+    if code == 200 and sid and (not isinstance(session, dict) or session.get("valid") is not False):
+        return sid
+    if code in (401, 403):
+        raise PiholeError("Pi-hole refused the app password", 401)
+    if code == 200:
+        raise PiholeError("Not this API", 404)
+    raise PiholeError(http_hint(code) if code else "No response", code or 502)
+
+
+def pihole_v6(url: str, password: str, method: str, path: str, body: dict | None = None):
+    """One v6 call. Re-auths when the SID expires. Does not log the password or the SID."""
+    with _PIHOLE_LOCK:
+        sid = _PIHOLE["sid"] if _PIHOLE["url"] == url else ""
+        if not sid:
+            sid = _v6_login(url, password)
+            _PIHOLE["url"] = url
+            _PIHOLE["sid"] = sid
+        code, raw = _pihole_call(method, url + path, body, {"X-FTL-SID": sid})
+        if code == 401:
+            _PIHOLE["sid"] = ""
+            sid = _v6_login(url, password)
+            _PIHOLE["url"] = url
+            _PIHOLE["sid"] = sid
+            code, raw = _pihole_call(method, url + path, body, {"X-FTL-SID": sid})
+            if code == 401:
+                _PIHOLE["sid"] = ""
+    if code == 401:
+        raise PiholeError("Pi-hole refused the app password", 401)
+    if code in (200, 201, 204):
+        return json_body(raw) if raw else {}
+    err = json_body(raw)
+    message = ""
+    if isinstance(err, dict) and isinstance(err.get("error"), dict):
+        message = str(err["error"].get("message") or "").strip()
+    if message and "sid" not in message.lower() and "password" not in message.lower() and code not in (401, 404):
+        raise PiholeError(message[:180], 400)
+    raise PiholeError(http_hint(code) if code else "No response", code or 502)
+
+
+def pihole_v5(url: str, key: str, query: dict) -> dict:
+    params = dict(query)
+    params["auth"] = key
+    code, raw = _pihole_call("GET", url + "/admin/api.php?" + urlencode(params))
+    if code == 404:
+        raise PiholeError("Not this API", 404)
+    if code == 401:
+        raise PiholeError("Pi-hole refused the API key", 401)
+    body = json_body(raw)
+    if code != 200:
+        raise PiholeError(http_hint(code) if code else "No response", code or 502)
+    if body == [] or (isinstance(body, dict) and str(body.get("error") or "").lower() in {"unauthorized", "not authorized"}):
+        raise PiholeError("Pi-hole refused the API key", 401)
+    if isinstance(body, list):
+        return {"data": body}
+    if not isinstance(body, dict):
+        raise PiholeError("Not this API", 404)
+    if body.get("success") is False:
+        raise PiholeError(str(body.get("message") or "Pi-hole rejected the change")[:180])
+    return body
+
+
+def _v5_summary(body: dict) -> bool:
+    return any(key in body for key in ("dns_queries_today", "ads_blocked_today", "ads_percentage_today"))
+
+
+def _count(value) -> int | None:
+    num = as_float(value)
+    if num is None:
+        return None
+    return int(num)
+
+
+def _percent(value, queries: int | None, blocked: int | None):
+    num = as_float(value)
+    if num is None and isinstance(queries, int) and isinstance(blocked, int):
+        num = 0.0 if queries <= 0 else blocked * 100.0 / queries
+    if num is None:
+        return None
+    return round(float(num), 1)
+
+
+def _domain_names(body) -> list[str]:
+    data = body.get("data") if isinstance(body, dict) else body
+    if isinstance(body, dict) and isinstance(body.get("domains"), list):
+        data = body["domains"]
+    if not isinstance(data, list):
+        return []
+    names = []
+    for item in data:
+        if isinstance(item, str) and item.strip():
+            names.append(item.strip())
+        elif isinstance(item, dict):
+            name = str(item.get("domain") or "").strip()
+            kind = str(item.get("kind") or "exact").lower()
+            if name and kind in {"", "exact"}:
+                names.append(name)
+    return names
+
+
+def _looks_ip(text: str) -> bool:
+    if ":" in text:
+        return True
+    parts = text.split(".")
+    return len(parts) == 4 and all(part.isdigit() and 0 <= int(part) <= 255 for part in parts)
+
+
+def pihole_from_v6(summary, blocking, domains, hosts, hosts_ok: bool) -> dict:
+    queries = summary.get("queries") if isinstance(summary, dict) else None
+    if not isinstance(queries, dict):
+        queries = {}
+    total = _count(queries.get("total"))
+    blocked = _count(queries.get("blocked"))
+    block = None
+    if isinstance(blocking, dict):
+        word = blocking.get("blocking")
+        if isinstance(word, bool):
+            block = word
+        else:
+            text = str(word or "").lower()
+            if text in {"enabled", "on", "true"}:
+                block = True
+            elif text in {"disabled", "off", "false"}:
+                block = False
+    allow, deny = [], []
+    rows = domains.get("domains") if isinstance(domains, dict) else domains
+    if isinstance(rows, list):
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("domain") or "").strip()
+            if not name or str(item.get("kind") or "exact").lower() not in {"", "exact"}:
+                continue
+            kind = str(item.get("type") or "").lower()
+            if kind == "allow":
+                allow.append(name)
+            elif kind == "deny":
+                deny.append(name)
+    records = []
+    if hosts_ok:
+        lines = []
+        if isinstance(hosts, dict):
+            config = hosts.get("config") if isinstance(hosts.get("config"), dict) else {}
+            dns = config.get("dns") if isinstance(config.get("dns"), dict) else {}
+            if isinstance(dns.get("hosts"), list):
+                lines = dns["hosts"]
+            elif isinstance(hosts.get("hosts"), list):
+                lines = hosts["hosts"]
+        for line in lines:
+            parts = str(line or "").split()
+            if len(parts) >= 2:
+                records.append({"ip": parts[0], "host": parts[1]})
+    return {
+        "api": "v6",
+        "blocking": block,
+        "queries": total,
+        "blocked": blocked,
+        "percent": _percent(queries.get("percent_blocked"), total, blocked),
+        "allow": allow,
+        "deny": deny,
+        "records": records,
+        "local_dns": hosts_ok,
+        "error": "",
+    }
+
+
+def pihole_from_v5(summary, allow_body, deny_body, custom, custom_ok: bool) -> dict:
+    summary = summary if isinstance(summary, dict) else {}
+    total = _count(summary.get("dns_queries_today"))
+    blocked = _count(summary.get("ads_blocked_today"))
+    status = str(summary.get("status") or "").lower()
+    blocking = True if status == "enabled" else False if status == "disabled" else None
+    records = []
+    if custom_ok:
+        data = custom.get("data") if isinstance(custom, dict) else []
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    left, right = str(item[0]).strip(), str(item[1]).strip()
+                    if _looks_ip(left):
+                        records.append({"ip": left, "host": right})
+                    elif left and right:
+                        records.append({"host": left, "ip": right})
+                elif isinstance(item, dict):
+                    host = str(item.get("domain") or item.get("host") or "").strip()
+                    ip = str(item.get("ip") or "").strip()
+                    if host and ip:
+                        records.append({"host": host, "ip": ip})
+    return {
+        "api": "v5",
+        "blocking": blocking,
+        "queries": total,
+        "blocked": blocked,
+        "percent": _percent(summary.get("ads_percentage_today"), total, blocked),
+        "allow": _domain_names(allow_body),
+        "deny": _domain_names(deny_body),
+        "records": records,
+        "local_dns": custom_ok,
+        "error": "",
+    }
+
+
+def _pihole_card(info: dict, host: str) -> dict:
+    """Presenter. An empty configured snapshot stays idle so the header is not Degraded."""
+    info = info if isinstance(info, dict) else {}
+    error = str(info.get("error") or "").strip()
+    if error:
+        low = error.lower()
+        if "refused" in low:
+            label = "Refused"
+        elif "not this api" in low:
+            label = "Not this API"
+        else:
+            label = "Unreachable"
+        presented = card(
+            kicker="DNS",
+            product="Pi-hole",
+            unit="queries",
+            configured=True,
+            ok=False,
+            tone="bad",
+            status_label=label,
+            host=host,
+            hint=error,
+        )
+    else:
+        blocking = info.get("blocking") if isinstance(info.get("blocking"), bool) else None
+        queries = info.get("queries") if isinstance(info.get("queries"), int) else None
+        blocked = info.get("blocked") if isinstance(info.get("blocked"), int) else None
+        percent = info.get("percent") if isinstance(info.get("percent"), (int, float)) and not isinstance(info.get("percent"), bool) else None
+        allow = [item for item in info.get("allow") or [] if isinstance(item, str) and item.strip()]
+        deny = [item for item in info.get("deny") or [] if isinstance(item, str) and item.strip()]
+        records = []
+        for item in info.get("records") or []:
+            if isinstance(item, dict) and str(item.get("host") or "").strip() and str(item.get("ip") or "").strip():
+                records.append({"host": str(item["host"]).strip(), "ip": str(item["ip"]).strip()})
+        empty = blocking is None and queries is None and blocked is None and percent is None and not allow and not deny and not records
+        if empty:
+            presented = card(
+                kicker="DNS",
+                product="Pi-hole",
+                unit="queries",
+                configured=True,
+                ok=True,
+                tone="idle",
+                status_label="Idle",
+                headline="—",
+                host=host,
+            )
+        else:
+            if blocking is True:
+                label = "On"
+            elif blocking is False:
+                label = "Off"
+            else:
+                label = "Online"
+            def shown(value):
+                return "—" if value is None else str(value)
+
+            percent_text = "—" if percent is None else (f"{int(percent)}%" if float(percent).is_integer() else f"{percent}%")
+            presented = card(
+                kicker="DNS",
+                product="Pi-hole",
+                unit="queries",
+                configured=True,
+                ok=True,
+                tone="ok",
+                status_label=label,
+                headline=shown(queries),
+                host=host,
+                stats=[
+                    {"label": "Blocking", "value": "On" if blocking else "Off" if blocking is False else "—"},
+                    {"label": "Queries", "value": shown(queries)},
+                    {"label": "Blocked", "value": shown(blocked)},
+                    {"label": "Percent", "value": percent_text},
+                ],
+            )
+        presented["blocking"] = blocking
+        presented["queries"] = queries
+        presented["blocked"] = blocked
+        presented["percent"] = percent
+        presented["allow"] = allow
+        presented["deny"] = deny
+        presented["records"] = records
+        presented["local_dns"] = bool(info.get("local_dns"))
+        presented["api"] = str(info.get("api") or "")
+        return presented
+    presented["blocking"] = None
+    presented["queries"] = None
+    presented["blocked"] = None
+    presented["percent"] = None
+    presented["allow"] = []
+    presented["deny"] = []
+    presented["records"] = []
+    presented["local_dns"] = False
+    presented["api"] = ""
+    return presented
+
+
+def present_pihole(info: dict, host: str) -> dict:
+    return _pihole_card(info, host)
+
+
+def _v6_hosts(url: str, password: str):
+    try:
+        return pihole_v6(url, password, "GET", "/api/config/dns/hosts"), True
+    except PiholeError as exc:
+        if exc.code == 404:
+            return {}, False
+        raise
+
+
+def read_pihole(url: str, password: str, api_key: str) -> dict:
+    """Talk to whichever API answers. v6 auth failure with a key set falls through to v5."""
+    v6_error = None
+    if password:
+        try:
+            summary = pihole_v6(url, password, "GET", "/api/stats/summary")
+        except PiholeError as exc:
+            if exc.code not in (401, 404) or not api_key:
+                if exc.code == 404:
+                    raise PiholeError("Not this API", 404) from exc
+                raise
+            v6_error = PiholeError("Pi-hole refused the app password", 401) if exc.code == 401 else PiholeError("Not this API", 404)
+        else:
+            blocking = pihole_v6(url, password, "GET", "/api/dns/blocking")
+            domains = pihole_v6(url, password, "GET", "/api/domains")
+            hosts, hosts_ok = _v6_hosts(url, password)
+            return pihole_from_v6(summary, blocking, domains, hosts, hosts_ok)
+    if not api_key:
+        if v6_error:
+            raise v6_error
+        raise PiholeError("Pi-hole is not configured")
+    try:
+        summary = pihole_v5(url, api_key, {"summaryRaw": "1"})
+    except PiholeError as exc:
+        if v6_error and v6_error.code == 401 and exc.code != 401:
+            raise v6_error
+        if exc.code == 404:
+            raise PiholeError("Not this API", 404) from exc
+        raise
+    if not _v5_summary(summary):
+        if v6_error and v6_error.code == 401:
+            raise v6_error
+        raise PiholeError("Not this API", 404)
+    allow = pihole_v5(url, api_key, {"list": "white"})
+    deny = pihole_v5(url, api_key, {"list": "black"})
+    try:
+        custom = pihole_v5(url, api_key, {"customdns": "1", "action": "get"})
+        custom_ok = True
+    except PiholeError as exc:
+        if exc.code != 404:
+            raise
+        custom, custom_ok = {}, False
+    return pihole_from_v5(summary, allow, deny, custom, custom_ok)
+
+
+def _pihole_settings() -> tuple[str, str, str]:
+    with CONFIG_LOCK:
+        stored = load_store().get("pihole")
+    block = stored if isinstance(stored, dict) else None
+
+    def pick(name: str, env_name: str) -> str:
+        if block is not None and name in block:
+            return str(block.get(name) or "").strip()
+        return env(env_name)
+
+    url = base_url(pick("url", "PIHOLE_URL"))
+    password = pick("password", "PIHOLE_PASSWORD")
+    api_key = pick("api_key", "PIHOLE_API_KEY")
+    if not url or not (password or api_key):
+        raise PiholeError("Pi-hole is not configured")
+    return url, password, api_key
+
+
+def _use_v6(url: str, password: str, api_key: str) -> bool:
+    if not password:
+        if not api_key:
+            raise PiholeError("Pi-hole is not configured")
+        summary = pihole_v5(url, api_key, {"summaryRaw": "1"})
+        if not _v5_summary(summary):
+            raise PiholeError("Not this API", 404)
+        return False
+    try:
+        pihole_v6(url, password, "GET", "/api/dns/blocking")
+        return True
+    except PiholeError as exc:
+        if exc.code not in (401, 404) or not api_key:
+            if exc.code == 404:
+                raise PiholeError("Not this API", 404) from exc
+            raise
+        remembered = PiholeError("Pi-hole refused the app password", 401) if exc.code == 401 else PiholeError("Not this API", 404)
+    try:
+        summary = pihole_v5(url, api_key, {"summaryRaw": "1"})
+    except PiholeError as exc:
+        if remembered.code == 401 and exc.code != 401:
+            raise remembered
+        if exc.code == 404:
+            raise PiholeError("Not this API", 404) from exc
+        raise
+    if not _v5_summary(summary):
+        if remembered.code == 401:
+            raise remembered
+        raise PiholeError("Not this API", 404)
+    return False
+
+
+def _clean_domain(value) -> str:
+    text = str(value or "").strip()
+    if not text or not _DOMAIN_RE.match(text):
+        raise PiholeError("A domain is required")
+    return text
+
+
+def _clean_ip(value) -> str:
+    text = str(value or "").strip()
+    if not text or any(ch.isspace() for ch in text) or "/" in text:
+        raise PiholeError("A record needs an IP address")
+    return text
+
+
+def _v6_no_local(exc: PiholeError) -> None:
+    if exc.code == 404:
+        raise PiholeError("This Pi-hole has no local DNS API", 404) from exc
+    raise exc
+
+
+def apply_pihole(kind: str, payload: dict, remove: bool = False) -> dict:
+    """One Pi-hole write, then wake the poller. Does not wait for the next snapshot."""
+    payload = payload if isinstance(payload, dict) else {}
+    url, password, api_key = _pihole_settings()
+    v6 = _use_v6(url, password, api_key)
+    if kind == "blocking":
+        on = payload.get("blocking")
+        if not isinstance(on, bool):
+            raise PiholeError("Blocking must be on or off")
+        if v6:
+            pihole_v6(url, password, "POST", "/api/dns/blocking", {"blocking": on})
+        else:
+            pihole_v5(url, api_key, {"enable" if on else "disable": "1"})
+        wake_poller()
+        return {"blocking": on}
+    if kind in {"allow", "deny"}:
+        domain = _clean_domain(payload.get("domain"))
+        if v6:
+            path = "/api/domains/" + kind + "/exact"
+            if remove:
+                pihole_v6(url, password, "DELETE", path + "/" + quote(domain, safe=""))
+            else:
+                pihole_v6(url, password, "POST", path, {"domain": domain, "enabled": True, "groups": [0]})
+        else:
+            query = {"list": "white" if kind == "allow" else "black"}
+            query["sub" if remove else "add"] = domain
+            pihole_v5(url, api_key, query)
+        wake_poller()
+        return {"domain": domain, "type": kind}
+    if kind == "record":
+        host = _clean_domain(payload.get("host"))
+        ip = _clean_ip(payload.get("ip"))
+        previous_host = str(payload.get("previous_host") or "").strip()
+        previous_ip = str(payload.get("previous_ip") or "").strip()
+        if v6:
+            try:
+                if remove or (previous_host and previous_ip and (previous_host != host or previous_ip != ip)):
+                    old_ip = ip if remove else previous_ip
+                    old_host = host if remove else previous_host
+                    try:
+                        pihole_v6(url, password, "DELETE", "/api/config/dns/hosts/" + quote(old_ip + " " + old_host, safe=""))
+                    except PiholeError as exc:
+                        if exc.code != 404:
+                            raise
+                if not remove:
+                    pihole_v6(url, password, "PUT", "/api/config/dns/hosts/" + quote(ip + " " + host, safe=""))
+            except PiholeError as exc:
+                _v6_no_local(exc)
+        else:
+            try:
+                if remove or (previous_host and previous_ip and (previous_host != host or previous_ip != ip)):
+                    pihole_v5(url, api_key, {
+                        "customdns": "1",
+                        "action": "delete",
+                        "ip": ip if remove else previous_ip,
+                        "domain": host if remove else previous_host,
+                    })
+                if not remove:
+                    pihole_v5(url, api_key, {"customdns": "1", "action": "add", "ip": ip, "domain": host})
+            except PiholeError as exc:
+                if exc.code == 404:
+                    raise PiholeError("This Pi-hole has no local DNS API", 404) from exc
+                raise
+        wake_poller()
+        return {"host": host, "ip": ip}
+    raise PiholeError("Unknown change", 404)
+
+
+def collect_pihole() -> dict:
+    url = base_url(field("pihole", "url", "PIHOLE_URL"))
+    password = field("pihole", "password", "PIHOLE_PASSWORD")
+    api_key = field("pihole", "api_key", "PIHOLE_API_KEY")
+    hint = "Set PIHOLE_URL and PIHOLE_PASSWORD or PIHOLE_API_KEY."
+    if not url or not (password or api_key):
+        return idle_card("DNS", "Pi-hole", "queries", hint)
+    host = host_of(url)
+    try:
+        info = read_pihole(url, password, api_key)
+    except PiholeError as exc:
+        return present_pihole({"error": str(exc)}, host)
+    except Exception as exc:  # noqa: BLE001
+        return down_card("DNS", "Pi-hole", "queries", host, tidy_error(exc))
+    return present_pihole(info, host)
+
+
 def fetch_opnsense(url: str, token: str, paths: list[str]):
     client = Client({"Authorization": f"Basic {token}"})
     try:
@@ -3483,7 +4028,14 @@ def collect_unas() -> dict:
 
 
 def summarize(sources: dict) -> dict:
-    configured = [item for item in sources.values() if item.get("configured")]
+    configured = []
+    for key, item in sources.items():
+        if not isinstance(item, dict) or not item.get("configured"):
+            continue
+        # A down Pi-hole stays on its DNS card. It does not move the header.
+        if key == "pihole" and (item.get("tone") == "bad" or not item.get("ok")):
+            continue
+        configured.append(item)
     if not configured:
         return {"label": "Waiting on credentials", "tone": "idle"}
     firewall = sources.get("opnsense") if isinstance(sources.get("opnsense"), dict) else {}
@@ -3519,6 +4071,11 @@ def clean_connection(app: str, body: dict) -> dict:
         if not key or not secret:
             raise ValueError("API key and API secret are both required")
         return {"url": url, "key": key, "secret": secret}
+    if app == "pihole":
+        password, api_key = text_field(body, "password"), text_field(body, "api_key")
+        if not password and not api_key:
+            raise ValueError("Add an app password or an API key")
+        return {"url": url, "password": password, "api_key": api_key}
     api_key, user, password = text_field(body, "api_key"), text_field(body, "user"), text_field(body, "password")
     if not api_key and not (user and password):
         raise ValueError("Add an API key, or a username and password")
@@ -3553,7 +4110,7 @@ def admin_payload() -> dict:
     }
 
 
-PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas")
+PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas", "pihole")
 HISTORY_BUCKETS = {
     "firewall": HISTORY,
     "switching": SWITCH_HISTORY,
@@ -3605,6 +4162,7 @@ def empty_sources() -> dict:
         "opnsense": idle_card("Firewall", "OPNsense", "ms", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET. The key needs Dashboard and Gateways."),
         "dns": idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET."),
         "unas": idle_card("Storage", "UNAS Pro", "% used", "Set UNAS_URL and UNAS_API_KEY, or UNAS_USER and UNAS_PASSWORD."),
+        "pihole": idle_card("DNS", "Pi-hole", "queries", "Set PIHOLE_URL and PIHOLE_PASSWORD or PIHOLE_API_KEY."),
     }
 
 
@@ -3615,6 +4173,7 @@ def database_error() -> dict:
         "opnsense": down_card("Firewall", "OPNsense", "ms", "", hint),
         "dns": down_card("DNS & DHCP", "Dnsmasq", "leases", "", hint),
         "unas": down_card("Storage", "UNAS Pro", "% used", "", hint),
+        "pihole": down_card("DNS", "Pi-hole", "queries", "", hint),
     }
     return {"updated": None, "summary": {"label": hint, "tone": "bad"}, "sources": sources}
 
@@ -3698,6 +4257,9 @@ def save_histories(conn) -> None:
 def store_round(sources: dict, updated: datetime) -> None:
     from psycopg.types.json import Jsonb
 
+    pihole = sources.get("pihole")
+    if isinstance(pihole, dict) and pihole.get("configured") and pihole.get("ok"):
+        pihole["taken"] = updated.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     peer = discovered_peer(sources.get("opnsense") or {})
     rows = [(name, sources[name]) for name in PAGE_SOURCES]
     rows.append(("peer", peer))
@@ -3721,11 +4283,12 @@ def poll_devices() -> dict:
     global SNAPSHOT
     with CONFIG_LOCK:
         SNAPSHOT = load_store()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futures = {
             "unifi": pool.submit(collect_unifi),
             "opnsense": pool.submit(collect_opnsense),
             "unas": pool.submit(collect_unas),
+            "pihole": pool.submit(collect_pihole),
         }
         sources = {name: future.result() for name, future in futures.items()}
     dns = sources["opnsense"].pop("dns", None)
@@ -3795,8 +4358,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "text/plain; charset=utf-8", b"Not found")
 
     def do_POST(self):  # noqa: N802
-        if urlparse(self.path).path.startswith("/api/dns/"):
+        path = urlparse(self.path).path
+        if path.startswith("/api/dns/"):
             self._dns_request("POST")
+            return
+        if path.startswith("/api/pihole/"):
+            self._pihole_request("POST")
             return
         app = self._admin_app()
         if not app:
@@ -3815,8 +4382,12 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, saved)
 
     def do_DELETE(self):  # noqa: N802
-        if urlparse(self.path).path.startswith("/api/dns/"):
+        path = urlparse(self.path).path
+        if path.startswith("/api/dns/"):
             self._dns_request("DELETE")
+            return
+        if path.startswith("/api/pihole/"):
+            self._pihole_request("DELETE")
             return
         app = self._admin_app()
         if not app:
@@ -3859,6 +4430,43 @@ class Handler(BaseHTTPRequestHandler):
             message = str(exc) or "Could not save"
             code = 403 if message.startswith("The key needs Services") else 400
             self._json(code, {"error": message})
+            return
+        self._json(200, {"ok": True, "row": row})
+
+    def _pihole_body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length < 0 or length > 65536:
+            raise PiholeError("Expected a small JSON body")
+        if not length:
+            return {}
+        try:
+            loaded = json.loads(self.rfile.read(length).decode())
+        except json.JSONDecodeError:
+            raise PiholeError("Expected JSON")
+        if not isinstance(loaded, dict):
+            raise PiholeError("Expected JSON")
+        return loaded
+
+    def _pihole_request(self, method: str) -> None:
+        parts = [unquote(part) for part in urlparse(self.path).path.split("/") if part]
+        if len(parts) < 3 or parts[0] != "api" or parts[1] != "pihole":
+            self._json(404, {"error": "Unknown change"})
+            return
+        kind = parts[2]
+        try:
+            payload = self._pihole_body() if method == "POST" else {}
+            if kind in {"allow", "deny"} and method == "DELETE":
+                if len(parts) < 4:
+                    raise PiholeError("A domain is required")
+                payload = {"domain": parts[3]}
+            if kind == "record" and method == "DELETE":
+                if len(parts) < 5:
+                    raise PiholeError("A record needs a hostname and an IP")
+                payload = {"ip": parts[3], "host": parts[4]}
+            row = apply_pihole(kind, payload, remove=method == "DELETE")
+        except PiholeError as exc:
+            code = exc.code if exc.code in (400, 401, 404) else 400
+            self._json(code, {"error": str(exc) or "Could not save"})
             return
         self._json(200, {"ok": True, "row": row})
 
@@ -3950,8 +4558,9 @@ def self_test() -> None:
         [],
         "udm.lan",
     )
-    assert wan_down["tone"] == "bad"
-    assert wan_down["status_label"] == "WAN down"
+    assert wan_down["tone"] == "ok"
+    assert wan_down["status_label"] == "Online"
+    assert wan_down["wan_status"] == "down"
     assert wan_down["switching"]["tone"] == "ok"
     assert wan_down["groups"][0]["rows"][0]["tone"] == "ok"
     assert wan_down["wireless"]["tone"] == "idle"
@@ -4070,8 +4679,9 @@ def self_test() -> None:
         {"hostname": "desktop", "is_wired": True, "signal": -20},
     ]
     placed = present_unifi([{"subsystem": "wan", "status": "down"}], [core, loft_ap, hall_ap, barn_ap], stations, "udm.lan")
-    assert placed["tone"] == "bad"
-    assert placed["status_label"] == "WAN down"
+    assert placed["tone"] == "ok"
+    assert placed["status_label"] == "Online"
+    assert placed["wan_status"] == "down"
     assert placed["switching"]["tone"] == "ok"
     assert placed["wireless"]["tone"] == "ok"
     assert placed["wireless"]["status"] == "Online"
@@ -4079,7 +4689,7 @@ def self_test() -> None:
     assert placed["wireless"]["clients"] == 2
     assert placed["wireless"]["online"] == 3
     assert placed["wireless"]["aps"] == 3
-    assert summarize({"unifi": placed})["label"] == "Needs a look"
+    assert summarize({"unifi": placed})["label"] == "All quiet"
     parents = {edge["to"]: edge["from"] for edge in placed["wireless"]["edges"]}
     assert parents == {"ap1": "sw", "ap2": "ap1"}
     assert next(edge for edge in placed["wireless"]["edges"] if edge["to"] == "ap1")["speed"] == 1000
@@ -4385,6 +4995,73 @@ def self_test() -> None:
     assert storage["groups"][1]["rows"][0]["name"] == "media"
     assert storage["bays"] == [{"slot": 1, "model": "WDC", "temp": "41°", "state": "Optimal", "tone": "ok"}]
     assert storage["ports"] == []
+    wan_only = present_unifi(
+        [{"subsystem": "wan", "status": "down"}],
+        [{"name": "Rack", "type": "usw", "state": 1}, {"name": "Loft", "type": "uap", "state": 1}],
+        [],
+        "unifi.example",
+    )
+    assert wan_only["tone"] == "ok" and wan_only["ok"] is True
+    assert wan_only["status_label"] != "WAN down"
+    assert wan_only["wan_status"] == "down"
+    assert summarize({"unifi": wan_only, "opnsense": quiet_fw, "dns": off, "unas": storage})["label"] == "All quiet"
+    for health in ([], [{"subsystem": "wan"}], [{"subsystem": "wan", "status": "error"}]):
+        ignored = present_unifi(health, [{"name": "Rack", "type": "usw", "state": 1}], [], "unifi.example")
+        assert ignored["tone"] == "ok" and ignored["status_label"] != "WAN down"
+        assert summarize({"unifi": ignored, "opnsense": quiet_fw})["label"] == "All quiet"
+    offline_unifi = present_unifi(
+        [{"subsystem": "wan", "status": "down"}],
+        [{"name": "Rack", "type": "usw", "state": 0}],
+        [],
+        "unifi.example",
+    )
+    assert offline_unifi["status_label"] == "Device offline"
+    assert summarize({"unifi": offline_unifi, "opnsense": quiet_fw})["label"] == "Degraded"
+    assert summarize({"unifi": down_card("Network", "UniFi", "clients", "unifi.example", "Timed out"), "opnsense": quiet_fw})["label"] == "Needs a look"
+    empty_pi = present_pihole({}, "pi.hole")
+    assert empty_pi["configured"] is True and empty_pi["ok"] is True and empty_pi["tone"] == "idle"
+    assert empty_pi["allow"] == [] and empty_pi["deny"] == [] and empty_pi["records"] == []
+    assert summarize({"opnsense": quiet_fw, "pihole": empty_pi})["label"] == "All quiet"
+    assert summarize({"opnsense": quiet_fw, "pihole": down_card("DNS", "Pi-hole", "queries", "pi.hole", "Timed out")})["label"] == "All quiet"
+    parsed = pihole_from_v6(
+        {"queries": {"total": 10, "blocked": 2, "percent_blocked": 20}},
+        {"blocking": "enabled"},
+        {"domains": [
+            {"domain": "ok.example", "type": "allow", "kind": "exact"},
+            {"domain": "ads.example", "type": "deny", "kind": "exact"},
+        ]},
+        {"config": {"dns": {"hosts": ["192.168.1.9 nas.lan"]}}},
+        True,
+    )
+    shown = present_pihole(parsed, "pi.hole")
+    assert shown["tone"] == "ok"
+    assert shown["queries"] == 10 and shown["blocked"] == 2 and shown["percent"] == 20.0
+    assert shown["allow"] == ["ok.example"] and shown["deny"] == ["ads.example"]
+    assert shown["records"] == [{"ip": "192.168.1.9", "host": "nas.lan"}]
+    assert shown["local_dns"] is True and shown["api"] == "v6"
+    no_hosts = pihole_from_v6(
+        {"queries": {"total": 0, "blocked": 0, "percent_blocked": 0}},
+        {"blocking": "disabled"},
+        {"domains": []},
+        {},
+        False,
+    )
+    assert no_hosts["local_dns"] is False and no_hosts["allow"] == [] and no_hosts["records"] == []
+    v5 = pihole_from_v5(
+        {"dns_queries_today": "4", "ads_blocked_today": "1", "ads_percentage_today": "25", "status": "enabled"},
+        {"data": ["a.example"]},
+        {"data": []},
+        {"data": [["h.lan", "192.0.2.8"]]},
+        True,
+    )
+    assert v5["api"] == "v5" and v5["queries"] == 4 and v5["allow"] == ["a.example"] and v5["deny"] == []
+    assert v5["records"] == [{"host": "h.lan", "ip": "192.0.2.8"}]
+    assert str(PiholeError("Not this API", 404)) == "Not this API"
+    try:
+        clean_connection("pihole", {"url": "https://pi.hole"})
+        raise AssertionError("pihole secret")
+    except ValueError as exc:
+        assert "password" in str(exc).lower() or "key" in str(exc).lower()
     linked = present_unas(
         {"pools": [], "disks": []},
         {
@@ -4564,6 +5241,11 @@ def self_test() -> None:
         assert saved["secret"] == "••••wxyz"
         assert "abcd1234wxyz" not in json.dumps(admin_payload())
         assert CONFIG_PATH.stat().st_mode & 0o777 == 0o600
+        saved_pi = save_connection("pihole", {"url": "https://pi.hole", "password": "app-secret-1234"})
+        assert saved_pi["configured"] is True
+        assert saved_pi["secret"] == "••••1234"
+        assert "app-secret-1234" not in json.dumps(admin_payload())
+        assert delete_connection("pihole")["configured"] is False
         cleared = delete_connection("unifi")
         assert cleared["configured"] is False
         assert "unifi" not in load_store()
