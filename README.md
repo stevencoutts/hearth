@@ -6,11 +6,11 @@ Local Docker dashboard for UniFi, OPNsense, and UNAS Pro. A background poll talk
 
 ## Pages
 
-- **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU, memory, and throughput graphs stay below, with gateway delay, interfaces, high availability, and the live firewall log.
+- **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table. Gateway delay, interfaces, high availability, and the live firewall log follow.
 - **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
 - **Wireless** (`/wireless`) — UniFi wireless client count, the uplink tree, and a Wi-Fi experience chart beside it from client signal.
-- **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. Lease count, DHCP leases and ranges, DNS host overrides, and domain forwards. Turned off or not installed stays an empty state.
-- **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. Bay slots are stored with the snapshot.
+- **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. One section at a time: records, DHCP reservations, ranges, forwards, and active leases. Records and reservations are the same host overrides; a reservation is a host that has a MAC. Add, edit, and delete those four, and turn a lease into a reservation. Leases themselves stay read-only. Turned off or not installed stays an empty state with no add buttons. Writes go to the configured firewall, then the poller refreshes the snapshot. The API key needs Services: Dnsmasq DNS/DHCP.
+- **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. A chassis about 560px wide draws the screen on the left, bays 1–3 across the top, ports at the top right, and bays 4–7 along the bottom. Healthy bays glow green. Bay slots are stored with the snapshot.
 - **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, and UNAS Pro connections.
 
 A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look.
@@ -42,7 +42,7 @@ After a save, Admin shows a masked secret: the last four characters, or a short 
 
 UniFi needs `UNIFI_URL` and either `UNIFI_API_KEY` or both `UNIFI_USER` and `UNIFI_PASSWORD`. `UNIFI_SITE` defaults to `default`.
 
-OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsense that user needs Lobby: Dashboard and System: Gateways. DNS & DHCP also needs Services: Dnsmasq DNS/DHCP. The firewall log needs Diagnostics: Logs: Firewall: Live View. High availability needs Status: Interfaces.
+OPNsense needs `OPNSENSE_URL`, `OPNSENSE_KEY`, and `OPNSENSE_SECRET`. In OPNsense that user needs Lobby: Dashboard and System: Gateways. DNS & DHCP reads and writes need Services: Dnsmasq DNS/DHCP. The firewall log needs Diagnostics: Logs: Firewall: Live View. High availability needs Status: Interfaces.
 
 UNAS Pro needs `UNAS_URL` and `UNAS_API_KEY`, or `UNAS_USER` and `UNAS_PASSWORD`. An API key reads pools and disks. A local username and password also lists shares.
 

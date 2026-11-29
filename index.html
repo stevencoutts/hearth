@@ -110,7 +110,17 @@
     .throughput-hero h2 { border: 0; margin: 0; padding: 0; }
     .throughput-hero .legend { font-size: 13px; letter-spacing: 0.06em; }
     .experience-plot { height: 220px; }
+    .chassis { width: 560px; max-width: 100%; }
     .chassis svg { width: 100%; height: auto; display: block; }
+    .dns-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .dns-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .dns-tabs button.on { color: var(--cyan); border-color: var(--cyan); }
+    .dns-tools { display: flex; gap: 8px; align-items: center; }
+    .dns-tools input { flex: 1; min-width: 0; }
+    .dns-form { display: grid; gap: 8px; margin-bottom: 8px; }
+    .meter-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .meter-name .unit { margin: 0; }
+    .meter-top select.iface { flex: none; max-width: 46%; margin-left: auto; padding: 3px 6px; font-size: 11px; letter-spacing: 0.06em; }
     .bay-notes { display: flex; flex-wrap: wrap; gap: 2px 18px; }
     .experience .exp-key { margin-top: 8px; }
     .exp-key { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0 0; }
@@ -164,7 +174,7 @@
       .num, .heroes .num, .heroes .figure.emph .num, .heroes .read.emph .num { font-size: 26px; }
       .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
       .board { flex: none; height: auto; }
-      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row { grid-template-columns: 1fr; }
+      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row, .dns-counts { grid-template-columns: 1fr; }
       .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sections.fit { grid-template-rows: none; flex: none; }
       .topology .topo { height: 420px; flex: none; }
@@ -445,7 +455,8 @@
       ]);
     }
 
-    function throughputCard(chart) {
+    function throughputCard(chart, options) {
+      options = options || {};
       if (!chart) {
         return el("section", { class: "panel meter" }, [
           el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
@@ -460,11 +471,27 @@
         { values: outgoing, color: "#c5dbe3", fill: true },
         { values: incoming, color: "#3ee0f0", fill: true },
       ];
-      return el("section", { class: "panel meter" }, [
-        el("div", { class: "meter-top" }, [
-          el("h2", {}, [chart.name || "Throughput"]),
-          device ? el("span", { class: "unit" }, [device]) : "",
-        ]),
+      const heading = [
+        el("h2", {}, [chart.name || "Throughput"]),
+        device ? el("span", { class: "unit" }, [device]) : "",
+      ];
+      const choices = options.choices || [];
+      const top = el("div", { class: "meter-top" }, choices.length ? [el("div", { class: "meter-name" }, heading)] : heading);
+      if (choices.length) {
+        const select = el("select", { class: "iface", "aria-label": "Interface" });
+        for (const item of choices) {
+          const opt = el("option", { value: item.id }, [item.name || item.id]);
+          if (item.id === options.selected) opt.setAttribute("selected", "selected");
+          select.append(opt);
+        }
+        select.addEventListener("change", () => {
+          try { localStorage.setItem("hearth.security.iface", select.value); } catch (err) { /* the chart still redraws */ }
+          if (options.onChange) options.onChange(select.value);
+        });
+        top.append(select);
+      }
+      const card = el("section", { class: "panel meter" }, [
+        top,
         el("p", { class: "legend" }, [
           el("span", { class: "in" }, ["In " + (chart.in_text || "–")]),
           el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
@@ -473,6 +500,38 @@
           ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput")
           : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
       ]);
+      if (options.note) card.append(el("p", { class: "host" }, [options.note]));
+      return card;
+    }
+
+    function rememberedIface(charts, list) {
+      let saved = "";
+      try { saved = localStorage.getItem("hearth.security.iface") || ""; } catch (err) { saved = ""; }
+      if (saved && list.some((item) => item.id === saved)) return saved;
+      if (charts.wan && list.some((item) => item.id === charts.wan)) return charts.wan;
+      if (charts.throughput && charts.throughput.id && list.some((item) => item.id === charts.throughput.id)) return charts.throughput.id;
+      return list.length ? list[0].id : "";
+    }
+
+    function firewallThroughput(charts) {
+      charts = charts || {};
+      const list = Array.isArray(charts.interfaces) && charts.interfaces.length
+        ? charts.interfaces.slice()
+        : (charts.throughput ? [charts.throughput] : []);
+      if (!list.length) return throughputCard(null);
+      const mount = el("div", { class: "firewall-throughput" });
+      const draw = (id) => {
+        const chart = list.find((item) => item.id === id) || charts.throughput || list[0];
+        const fallback = !charts.wan && charts.note && charts.throughput && chart.id === charts.throughput.id;
+        mount.replaceChildren(throughputCard(chart, {
+          choices: list,
+          selected: chart.id,
+          note: fallback ? charts.note : "",
+          onChange: draw,
+        }));
+      };
+      draw(rememberedIface(charts, list));
+      return mount;
     }
 
     function logMix(pass, block) {
@@ -561,7 +620,7 @@
       const meters = el("div", { class: "meters" });
       meters.append(chartCard("CPU", meterText(src, "CPU"), charts.cpu));
       meters.append(chartCard("Memory", meterText(src, "Memory"), charts.memory));
-      meters.append(throughputCard(charts.throughput));
+      meters.append(firewallThroughput(charts));
       board.append(meters);
       const gateways = group(src, "Gateways").rows;
       const ifaces = group(src, "Interfaces").rows;
@@ -1212,26 +1271,335 @@
       return board;
     }
 
+    const DNS_TABS = [
+      ["records", "Records"],
+      ["reservations", "Reservations"],
+      ["ranges", "Ranges"],
+      ["forwards", "Forwards"],
+      ["leases", "Leases"],
+    ];
+    const DNS_KIND = { records: "record", reservations: "reservation", ranges: "range", forwards: "forward" };
+    const DNS_FIELDS = {
+      records: [["host", "Hostname"], ["domain", "Domain"], ["ip", "IP"], ["descr", "Description"]],
+      reservations: [["host", "Hostname"], ["domain", "Domain"], ["ip", "IP"], ["hwaddr", "MAC"], ["descr", "Description"]],
+      ranges: [["interface", "Interface"], ["start_addr", "Start"], ["end_addr", "End"], ["subnet_mask", "Mask"], ["description", "Description"]],
+      forwards: [["domain", "Domain"], ["ip", "Server"], ["descr", "Description"]],
+    };
+    const dnsView = { section: "records", query: "", limit: 20, form: null, error: "" };
+
+    function dnsText(section, row) {
+      if (section === "records" || section === "reservations") {
+        const name = [row.host, row.domain].filter(Boolean).join(".") || row.descr || "Host";
+        const meta = [row.ip, section === "reservations" ? row.hwaddr : ""].filter(Boolean).join(" · ");
+        return [name, meta];
+      }
+      if (section === "ranges") {
+        return [row.label || row.interface || "Range", [row.start_addr, row.end_addr].filter(Boolean).join(" – ")];
+      }
+      if (section === "forwards") return [row.domain || "Domain", row.ip || ""];
+      const name = row.hostname || row.address || "Lease";
+      return [name, [row.address && row.address !== name ? row.address : "", row.hwaddr, row.where].filter(Boolean).join(" · ")];
+    }
+
+    function dnsHay(section, row) {
+      return dnsText(section, row).join(" ").toLowerCase();
+    }
+
+    function dnsManager(src) {
+      const counts = src.counts || {};
+      const board = el("div", { class: "board" });
+      const summary = el("div", { class: "dns-counts" });
+      DNS_TABS.forEach((item) => {
+        summary.append(figure(item[1], String(counts[item[0]] == null ? 0 : counts[item[0]]), "ok", ""));
+      });
+      board.append(summary);
+      const tabs = el("div", { class: "dns-tabs" });
+      DNS_TABS.forEach((item) => {
+        const button = el("button", { type: "button", class: item[0] === dnsView.section ? "on" : "" }, [item[1]]);
+        button.addEventListener("click", () => {
+          dnsView.section = item[0];
+          dnsView.limit = 20;
+          dnsView.form = null;
+          dnsView.error = "";
+          page.replaceChildren(dnsManager(src));
+        });
+        tabs.append(button);
+      });
+      board.append(tabs);
+      const section = dnsView.section;
+      const kind = DNS_KIND[section];
+      const rows = ((src.sections || {})[section] || []).filter((row) => !dnsView.query || dnsHay(section, row).includes(dnsView.query.toLowerCase()));
+      const panel = el("section", { class: "panel" });
+      const tools = el("div", { class: "dns-tools" }, [
+        el("input", { type: "search", value: dnsView.query, placeholder: "Filter", "aria-label": "Filter " + section }),
+      ]);
+      if (kind) {
+        const add = el("button", { type: "button" }, ["Add"]);
+        add.addEventListener("click", () => {
+          dnsView.form = { section, row: {} };
+          dnsView.error = "";
+          page.replaceChildren(dnsManager(src));
+        });
+        tools.append(add);
+      }
+      panel.append(tools);
+      tools.querySelector("input").addEventListener("input", (event) => {
+        dnsView.query = event.target.value;
+        dnsView.limit = 20;
+        page.replaceChildren(dnsManager(src));
+        const field = page.querySelector(".dns-tools input");
+        if (field) {
+          field.focus();
+          const end = field.value.length;
+          field.setSelectionRange(end, end);
+        }
+      });
+      if (dnsView.form && dnsView.form.section === section && kind) {
+        const draft = dnsView.form.row || {};
+        const form = el("form", { class: "dns-form" });
+        DNS_FIELDS[section].forEach((spec) => {
+          const input = el("input", { name: spec[0], value: draft[spec[0]] || "" });
+          input.addEventListener("input", () => { draft[spec[0]] = input.value; });
+          form.append(el("label", {}, [spec[1], input]));
+        });
+        const error = el("p", { class: "error" }, [dnsView.error || ""]);
+        form.append(error);
+        const save = el("button", { type: "submit" }, [draft.uuid ? "Save" : "Add"]);
+        const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+        cancel.addEventListener("click", () => {
+          dnsView.form = null;
+          dnsView.error = "";
+          page.replaceChildren(dnsManager(src));
+        });
+        form.append(el("div", { class: "dns-tools" }, [save, cancel]));
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const body = Object.assign({}, draft);
+          DNS_FIELDS[section].forEach((spec) => {
+            const input = form.querySelector('[name="' + spec[0] + '"]');
+            body[spec[0]] = input ? input.value.trim() : "";
+          });
+          try {
+            await commitDns(kind, draft.uuid || "", body, "POST");
+            dnsView.form = null;
+            dnsView.error = "";
+            await load();
+          } catch (err) {
+            dnsView.error = err.message || "Could not save";
+            error.textContent = dnsView.error;
+          }
+        });
+        panel.append(form);
+      }
+      const shown = rows.slice(0, dnsView.limit);
+      if (!shown.length) panel.append(el("p", { class: "empty" }, [dnsView.query ? "Nothing matches" : "Nothing here"]));
+      shown.forEach((row) => {
+        const text = dnsText(section, row);
+        const actions = el("div", { class: "dns-tools" });
+        if (kind && row.uuid) {
+          const edit = el("button", { type: "button", class: "ghost" }, ["Edit"]);
+          edit.addEventListener("click", () => {
+            dnsView.form = { section, row: Object.assign({}, row) };
+            dnsView.error = "";
+            page.replaceChildren(dnsManager(src));
+          });
+          const remove = el("button", { type: "button", class: "ghost" }, ["Delete"]);
+          remove.addEventListener("click", async () => {
+            const label = text[0] || "this row";
+            if (!window.confirm("Delete " + label + "?")) return;
+            try {
+              await commitDns(kind, row.uuid, {}, "DELETE");
+              await load();
+            } catch (err) {
+              dnsView.error = err.message || "Could not delete";
+              page.replaceChildren(dnsManager(src));
+            }
+          });
+          actions.append(edit, remove);
+        }
+        if (section === "leases" && row.hwaddr && row.address) {
+          const reserve = el("button", { type: "button" }, ["Reserve"]);
+          reserve.addEventListener("click", () => {
+            const host = String(row.hostname || "");
+            const dot = host.indexOf(".");
+            dnsView.section = "reservations";
+            dnsView.form = {
+              section: "reservations",
+              row: {
+                host: dot < 0 ? host : host.slice(0, dot),
+                domain: dot < 0 ? "" : host.slice(dot + 1),
+                ip: row.address,
+                hwaddr: row.hwaddr,
+              },
+            };
+            dnsView.error = "";
+            page.replaceChildren(dnsManager(src));
+          });
+          actions.append(reserve);
+        }
+        panel.append(el("div", { class: "row" }, [
+          el("div", {}, [el("div", { class: "nm" }, [text[0]]), text[1] ? el("div", { class: "meta" }, [text[1]]) : ""]),
+          actions,
+        ]));
+      });
+      if (rows.length > shown.length) {
+        const more = el("button", { type: "button", class: "ghost" }, ["Show more"]);
+        more.addEventListener("click", () => {
+          dnsView.limit += 20;
+          page.replaceChildren(dnsManager(src));
+        });
+        panel.append(more);
+      }
+      board.append(panel);
+      if (src.warning) board.append(el("p", { class: "warning" }, [src.warning]));
+      return board;
+    }
+
+    async function commitDns(kind, uuid, body, method) {
+      const response = await fetch("/api/dns/" + kind + (uuid ? "/" + encodeURIComponent(uuid) : ""), {
+        method,
+        headers: method === "DELETE" ? {} : { "Content-Type": "application/json" },
+        body: method === "DELETE" ? undefined : JSON.stringify(body),
+      });
+      let payload = {};
+      try { payload = await response.json(); } catch (err) { payload = {}; }
+      if (!response.ok) throw new Error(payload.error || "Could not save");
+      return payload;
+    }
+
     function renderDns(data) {
       const src = data.sources.dns;
       const quiet = !src.configured || src.headline === "Off" || ["Not enabled", "Not installed", "Not set", "No permission", "Not reported"].includes(src.status_label);
-      if (quiet || !src.ok) return idlePanel(src, "DNS & DHCP · Dnsmasq");
-      const wrap = el("div", {});
-      wrap.append(figure("Leases", src.headline, toneOf(src), src.unit || "leases"));
-      const detail = el("section", { class: "panel" }, [
-        el("h2", {}, ["Dnsmasq"]),
-        el("p", { class: "state " + toneOf(src) }, [src.status_label]),
+      if (quiet || !src.ok || !src.manage) return idlePanel(src, "DNS & DHCP · Dnsmasq");
+      return dnsManager(src);
+    }
+
+    function reportedBays(src) {
+      const found = new Map();
+      for (const bay of src.bays || []) {
+        const slot = Number(bay && bay.slot);
+        if (slot >= 1 && slot <= 7 && !found.has(slot)) found.set(slot, bay);
+      }
+      if (found.size) return found;
+      const rows = group(src, "Disks").rows || [];
+      rows.forEach((row, index) => {
+        const match = /bay\s*(\d+)/i.exec(String(row.name || ""));
+        const slot = match ? Number(match[1]) : index + 1;
+        if (slot < 1 || slot > 7 || found.has(slot)) return;
+        const meta = String(row.meta || "");
+        const tempMatch = meta.match(/(\d+(?:\.\d+)?)°/);
+        const model = meta.replace(/\s*·\s*\d+(?:\.\d+)?°\s*$/, "").trim();
+        found.set(slot, {
+          slot,
+          model,
+          temp: tempMatch ? tempMatch[1] + "°" : "",
+          state: row.state || "",
+          tone: row.tone || "idle",
+        });
+      });
+      return found;
+    }
+
+    function bayPaint(tone) {
+      if (tone === "ok") return { fill: "#0c1c14", stroke: "#3dff8a", glow: "bay-ok", ink: "#d8ffe8", num: "#3dff8a" };
+      if (tone === "warn") return { fill: "#1c1408", stroke: "#ff9a3c", glow: "bay-warn", ink: "#ffe3c4", num: "#ff9a3c" };
+      if (tone === "bad") return { fill: "#1c0c0a", stroke: "#ff5a4a", glow: "bay-bad", ink: "#ffd0ca", num: "#ff5a4a" };
+      return { fill: "#05080e", stroke: "#152028", glow: "", ink: "#3d5160", num: "#3d5160" };
+    }
+
+    function bayLines(bay) {
+      if (!bay) return [];
+      const lines = [];
+      const temp = String(bay.temp || "").trim();
+      const model = String(bay.model || "").replace(/\s+/g, " ").trim();
+      if (temp) lines.push(temp);
+      if (model && model.length <= 12) lines.push(model);
+      return lines;
+    }
+
+    function drawBay(nodes, slot, x, y, bw, bh, bay) {
+      const paint = bayPaint(bay ? bay.tone : "");
+      if (paint.glow) {
+        nodes.push(svg("rect", {
+          x: x - 1, y: y - 1, width: bw + 2, height: bh + 2, rx: 4,
+          fill: "none", stroke: paint.stroke, "stroke-width": 4, "stroke-opacity": 0.35,
+          filter: "url(#" + paint.glow + ")",
+        }));
+      }
+      nodes.push(svg("rect", {
+        x, y, width: bw, height: bh, rx: 3,
+        fill: paint.fill, stroke: paint.stroke, "stroke-width": bay ? 1.4 : 1,
+      }));
+      nodes.push(svg("text", {
+        x: x + 7, y: y + 13,
+        fill: paint.num, "font-size": 11, "font-family": "ui-monospace, SF Mono, Menlo, monospace",
+      }, [String(slot)]));
+      const lines = bayLines(bay).filter((line, index) => index === 0 || line.length <= 8);
+      lines.forEach((line, index) => {
+        nodes.push(svg("text", {
+          x: x + bw / 2, y: y + 28 + index * 12,
+          fill: paint.ink, "text-anchor": "middle", "font-size": 11,
+          "font-family": "ui-monospace, SF Mono, Menlo, monospace",
+        }, [line]));
+      });
+    }
+
+    function chassisSvg(src) {
+      const bays = reportedBays(src);
+      const w = 520;
+      const h = 118;
+      const gap = 5;
+      const left = 12;
+      const topY = 12;
+      const rowH = 44;
+      const bottomY = topY + rowH + gap;
+      const fieldW = w - left * 2;
+      const screenW = 46;
+      const portsW = 48;
+      const topBayW = (fieldW - screenW - portsW - gap * 4) / 3;
+      const bottomBayW = (fieldW - gap * 3) / 4;
+      const label = [1, 2, 3, 4, 5, 6, 7].map((slot) => {
+        const bay = bays.get(slot);
+        return bay ? "bay " + slot + " " + (bay.state || "present") : "bay " + slot + " empty";
+      }).join(", ");
+      const glow = (id, color) => svg("filter", { id, x: "-40%", y: "-40%", width: "180%", height: "180%" }, [
+        svg("feDropShadow", { dx: "0", dy: "0", stdDeviation: "2.4", "flood-color": color, "flood-opacity": "0.9" }),
       ]);
-      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
-      if ((src.stats || []).length) detail.append(statGrid(src));
-      if (src.hint) detail.append(el("p", { class: "hint" }, [src.hint]));
-      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
-      wrap.append(detail);
-      wrap.append(listPanel("DHCP leases", group(src, "Leases").rows, "No leases"));
-      wrap.append(listPanel("DHCP ranges", group(src, "Ranges").rows, "No ranges"));
-      wrap.append(listPanel("DNS hosts", group(src, "Hosts").rows, "No host overrides"));
-      wrap.append(listPanel("Forwards", group(src, "Forwards").rows, "No domain forwards"));
-      return wrap;
+      const nodes = [
+        svg("defs", {}, [glow("bay-ok", "#3dff8a"), glow("bay-warn", "#ff9a3c"), glow("bay-bad", "#ff5a4a")]),
+        svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 6, fill: "#061018", stroke: "rgba(80,214,232,0.32)" }),
+      ];
+      const screenX = left;
+      nodes.push(svg("rect", { x: screenX, y: topY, width: screenW, height: rowH, rx: 3, fill: "#04080e", stroke: "rgba(80,214,232,0.22)" }));
+      nodes.push(svg("rect", { x: screenX + 8, y: topY + 7, width: screenW - 16, height: 20, rx: 2, fill: "#071820", stroke: "#16424c" }));
+      nodes.push(svg("rect", { x: screenX + 12, y: topY + 15, width: 12, height: 2, fill: "#3ee0f0", "fill-opacity": "0.8" }));
+      nodes.push(svg("circle", { cx: screenX + screenW - 14, cy: topY + 16, r: 1.6, fill: "#3ee0f0", "fill-opacity": "0.7" }));
+      for (let index = 0; index < 3; index++) {
+        const x = left + screenW + gap + index * (topBayW + gap);
+        drawBay(nodes, index + 1, x, topY, topBayW, rowH, bays.get(index + 1));
+      }
+      const portsX = left + screenW + gap + 3 * topBayW + 3 * gap;
+      nodes.push(svg("rect", { x: portsX, y: topY, width: portsW, height: rowH, rx: 3, fill: "#071018", stroke: "rgba(80,214,232,0.22)" }));
+      nodes.push(svg("rect", { x: portsX + 15, y: topY + 6, width: 18, height: 13, rx: 1.5, fill: "none", stroke: "#8eb4c2", "stroke-width": 1.2 }));
+      nodes.push(svg("rect", { x: portsX + 18, y: topY + 9, width: 12, height: 7, fill: "#0b141c" }));
+      nodes.push(svg("rect", { x: portsX + 17, y: topY + 27, width: 14, height: 8, rx: 1, fill: "none", stroke: "#8eb4c2", "stroke-width": 1.1 }));
+      nodes.push(svg("rect", { x: portsX + 20, y: topY + 25, width: 8, height: 3, fill: "#8eb4c2" }));
+      for (let index = 0; index < 4; index++) {
+        const x = left + index * (bottomBayW + gap);
+        drawBay(nodes, index + 4, x, bottomY, bottomBayW, rowH, bays.get(index + 4));
+      }
+      return svg("svg", {
+        viewBox: "0 0 " + w + " " + h,
+        role: "img",
+        "aria-label": "UNAS Pro bays, " + label,
+      }, nodes);
+    }
+
+    function chassisPanel(src) {
+      return el("section", { class: "panel chassis" }, [
+        el("h2", {}, ["Bays"]),
+        chassisSvg(src),
+      ]);
     }
 
     function renderStorage(data) {
@@ -1239,6 +1607,7 @@
       if (!src.configured || !src.ok) return idlePanel(src, "Storage · UNAS Pro");
       const wrap = el("div", {});
       wrap.append(figure("Pool", src.headline, src.tone, src.unit));
+      wrap.append(chassisPanel(src));
       const detail = el("section", { class: "panel" }, [el("h2", {}, ["UNAS Pro"])]);
       if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
       detail.append(statGrid(src));

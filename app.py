@@ -1477,6 +1477,7 @@ def iter_interfaces(payload):
         yield {
             "name": name,
             "device": device,
+            "ident": ident,
             "physical": physical,
             "state": state,
             "tone": tone,
@@ -1512,12 +1513,13 @@ def interface_counters(payload) -> list[dict]:
     for item in iter_interfaces(payload):
         if item["rx"] is None and item["tx"] is None:
             continue
-        ident = item["device"] or item["name"]
+        slot_id = item["device"] or item["name"]
         counters.append(
             {
-                "id": ident,
+                "id": slot_id,
                 "name": item["name"],
                 "device": item["device"] or item["name"],
+                "ident": item.get("ident") or "",
                 "physical": item["physical"],
                 "rx": item["rx"],
                 "tx": item["tx"],
@@ -1619,32 +1621,125 @@ def latest_number(values: list):
     return None
 
 
-def firewall_charts(history: list[dict]) -> dict:
-    chosen = choose_iface(history)
-    throughput = None
-    if chosen:
-        incoming, outgoing = throughput_series(history, chosen)
-        throughput = {
-            "name": chosen["name"],
-            "device": chosen["device"],
-            "in": incoming,
-            "out": outgoing,
-            "in_text": rate_text(latest_number(incoming)),
-            "out_text": rate_text(latest_number(outgoing)),
-        }
+def _token(value) -> str:
+    return str(value or "").strip().lower()
+
+
+def gateway_wan_interface(rows) -> str:
+    """Interface used by the default WAN gateway. IPv4 wins when both families are default."""
+    usable = []
+    for item in rows or []:
+        if not isinstance(item, dict) or flag_on(item.get("disabled")):
+            continue
+        iface = str(item.get("interface") or "").strip()
+        if iface:
+            usable.append(item)
+    defaults = [item for item in usable if flag_on(item.get("defaultgw"))] or usable
+    inet = [item for item in defaults if _token(item.get("ipprotocol")) in {"inet", "ipv4"}]
+    pool = inet or defaults
+    for item in pool:
+        if _token(item.get("interface")) == "wan":
+            return str(item.get("interface")).strip()
+    if pool:
+        return str(pool[0].get("interface") or "").strip()
+    return ""
+
+
+def _iface_fields(iface: dict) -> set[str]:
+    return {_token(iface.get(key)) for key in ("id", "name", "device", "ident")} - {""}
+
+
+def catalog_ifaces(history: list[dict]) -> list[dict]:
+    latest = []
+    for sample in reversed(history):
+        found = [item for item in sample.get("ifaces") or [] if isinstance(item, dict) and item.get("id")]
+        if found:
+            latest = found
+            break
+    catalog = []
+    for iface in latest:
+        if iface.get("rx") is None and iface.get("tx") is None:
+            continue
+        catalog.append(
+            {
+                "id": iface["id"],
+                "name": str(iface.get("name") or iface["id"]),
+                "device": str(iface.get("device") or iface["id"]),
+                "ident": str(iface.get("ident") or ""),
+            }
+        )
+    return catalog
+
+
+def match_iface(catalog: list[dict], token: str) -> dict | None:
+    want = _token(token)
+    if not want:
+        return None
+    for iface in catalog:
+        if want in _iface_fields(iface):
+            return iface
+    return None
+
+
+def pick_chart_iface(catalog: list[dict], gateways) -> tuple[dict | None, str]:
+    if not catalog:
+        return None, ""
+    found = match_iface(catalog, gateway_wan_interface(gateways))
+    if found is None:
+        found = match_iface(catalog, "wan")
+    if found is not None:
+        return found, ""
+    first = catalog[0]
+    return first, f"WAN was not identified. Showing {first['name']}."
+
+
+def throughput_view(history: list[dict], iface: dict) -> dict:
+    incoming, outgoing = throughput_series(history, iface)
+    return {
+        "id": iface["id"],
+        "name": iface["name"],
+        "device": iface["device"],
+        "in": incoming,
+        "out": outgoing,
+        "in_text": rate_text(latest_number(incoming)),
+        "out_text": rate_text(latest_number(outgoing)),
+    }
+
+
+def _iface_sort(item: dict, wan_id: str) -> tuple:
+    name = _token(item.get("name"))
+    if wan_id and item.get("id") == wan_id:
+        rank = 0
+    elif name == "lan":
+        rank = 1
+    else:
+        rank = 2
+    return (rank, name, str(item.get("id") or ""))
+
+
+def firewall_charts(history: list[dict], gateways=None) -> dict:
+    catalog = catalog_ifaces(history)
+    chosen, note = pick_chart_iface(catalog, gateways)
+    interfaces = [throughput_view(history, iface) for iface in catalog]
+    wan_id = chosen["id"] if chosen and not note else ""
+    interfaces.sort(key=lambda item: _iface_sort(item, wan_id))
+    throughput = next((item for item in interfaces if chosen and item["id"] == chosen["id"]), None)
     return {
         "cpu": [chart_num(sample.get("cpu")) for sample in history],
         "memory": [chart_num(sample.get("mem")) for sample in history],
         "throughput": throughput,
+        "interfaces": interfaces,
+        "wan": wan_id,
+        "note": note,
     }
 
 
-def remember_firewall(cpu, mem, payload) -> dict:
+def remember_firewall(cpu, mem, payload, gateways=None) -> dict:
     push_sample(
         HISTORY,
         {"t": time.time(), "cpu": cpu, "mem": mem, "ifaces": interface_counters(payload)},
     )
-    return firewall_charts(HISTORY)
+    return firewall_charts(HISTORY, gateways)
 
 
 def switch_throughput(history: list[dict], bucket: str = "switches") -> dict | None:
@@ -2240,6 +2335,45 @@ def flag_on(value) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+HOST_FIELDS = ("host", "domain", "local", "ip", "cnames", "client_id", "hwaddr", "lease_time", "ignore", "set_tag", "descr", "comments", "aliases")
+RANGE_FIELDS = (
+    "interface", "set_tag", "start_addr", "end_addr", "subnet_mask", "constructor", "mode", "prefix_len",
+    "lease_time", "domain_type", "domain", "nosync", "ra_mode", "ra_priority", "ra_mtu", "ra_interval",
+    "ra_router_lifetime", "description",
+)
+FORWARD_FIELDS = ("sequence", "domain", "ipset", "srcip", "port", "ip", "descr")
+DNS_WRITE = {
+    "record": {"node": "host", "add": "/api/dnsmasq/settings/add_host", "set": "/api/dnsmasq/settings/set_host/", "del": "/api/dnsmasq/settings/del_host/", "fields": HOST_FIELDS},
+    "reservation": {"node": "host", "add": "/api/dnsmasq/settings/add_host", "set": "/api/dnsmasq/settings/set_host/", "del": "/api/dnsmasq/settings/del_host/", "fields": HOST_FIELDS},
+    "range": {"node": "range", "add": "/api/dnsmasq/settings/add_range", "set": "/api/dnsmasq/settings/set_range/", "del": "/api/dnsmasq/settings/del_range/", "fields": RANGE_FIELDS},
+    "forward": {"node": "domainoverride", "add": "/api/dnsmasq/settings/add_domain", "set": "/api/dnsmasq/settings/set_domain/", "del": "/api/dnsmasq/settings/del_domain/", "fields": FORWARD_FIELDS},
+}
+UUID_RE = re.compile(r"^[0-9a-fA-F-]{32,36}$")
+
+
+def plain_text(value) -> str:
+    if value is None or isinstance(value, (dict, list, bool)):
+        return ""
+    return str(value).strip()
+
+
+def copy_fields(item: dict, keys: tuple[str, ...]) -> dict:
+    row = {key: plain_text(item.get(key)) for key in keys}
+    row["uuid"] = plain_text(item.get("uuid"))
+    return row
+
+
+def host_kind(item: dict) -> str:
+    """A host override with a MAC is a reservation. One without is a DNS record."""
+    return "reservation" if plain_text(item.get("hwaddr")) else "record"
+
+
+def lease_reserved(value) -> bool:
+    if isinstance(value, list):
+        return any(plain_text(part) for part in value)
+    return flag_on(value)
+
+
 def dns_card(**kwargs) -> dict:
     kwargs.setdefault("kicker", "DNS & DHCP")
     kwargs.setdefault("product", "Dnsmasq")
@@ -2298,45 +2432,66 @@ def present_dns(status: dict, settings: dict, leases, hosts, ranges, domains, er
         tone, label = "idle", "Not reported"
 
     lease_rows = []
+    lease_items = []
     for item in grid_rows(leases):
-        reserved = flag_on(item.get("is_reserved"))
+        reserved = lease_reserved(item.get("is_reserved"))
         address = str(item.get("address") or "")
         name = str(item.get("hostname") or address or item.get("hwaddr") or "Lease")
         where = str(item.get("if_descr") or item.get("if") or "")
         mac = str(item.get("hwaddr") or "")
         meta = " · ".join(bit for bit in (address if address != name else "", where, mac) if bit)
         lease_rows.append({"name": name, "meta": meta, "state": "Reserved" if reserved else "Dynamic", "tone": "ok"})
+        lease_items.append(
+            {
+                "hostname": str(item.get("hostname") or ""),
+                "address": address,
+                "hwaddr": mac,
+                "where": where,
+                "reserved": reserved,
+            }
+        )
 
     host_rows = []
+    record_items = []
+    reservation_items = []
     for item in grid_rows(hosts):
         fqdn = ".".join(part for part in (str(item.get("host") or ""), str(item.get("domain") or "")) if part)
         fqdn = fqdn or str(item.get("descr") or "Host")
         host_rows.append({"name": fqdn, "meta": str(item.get("ip") or ""), "state": "Host", "tone": "ok"})
+        copied = copy_fields(item, HOST_FIELDS)
+        if host_kind(item) == "reservation":
+            reservation_items.append(copied)
+        else:
+            record_items.append(copied)
 
     range_rows = []
+    range_items = []
     for item in grid_rows(ranges):
         start = str(item.get("start_addr") or item.get("start") or "")
         end = str(item.get("end_addr") or item.get("end") or "")
         span = f"{start} – {end}" if start and end else start or end
-        range_rows.append(
-            {
-                "name": str(item.get("%interface") or item.get("interface") or "Pool"),
-                "meta": span,
-                "state": "Range",
-                "tone": "ok",
-            }
-        )
+        label = str(item.get("%interface") or item.get("interface") or "Pool")
+        range_rows.append({"name": label, "meta": span, "state": "Range", "tone": "ok"})
+        copied = copy_fields(item, RANGE_FIELDS)
+        copied["label"] = label
+        range_items.append(copied)
 
     forward_rows = []
+    forward_items = []
     for item in grid_rows(domains):
+        address = str(item.get("ip") or item.get("server") or "")
         forward_rows.append(
             {
                 "name": str(item.get("domain") or item.get("description") or "Domain"),
-                "meta": str(item.get("server") or item.get("ip") or ""),
+                "meta": address,
                 "state": "Forward",
                 "tone": "ok",
             }
         )
+        copied = copy_fields(item, FORWARD_FIELDS)
+        if not copied["ip"]:
+            copied["ip"] = address
+        forward_items.append(copied)
 
     stats = [{"label": "Hosts", "value": str(len(host_rows))}, {"label": "Ranges", "value": str(len(range_rows))}]
     port = str(block.get("port") or "") if isinstance(block, dict) else ""
@@ -2354,7 +2509,7 @@ def present_dns(status: dict, settings: dict, leases, hosts, ranges, domains, er
     notes = []
     if errors.get("leases") and (running or enabled):
         notes.append("Leases: " + errors["leases"])
-    return dns_card(
+    presented = dns_card(
         configured=True,
         ok=tone != "bad",
         tone=tone,
@@ -2365,9 +2520,26 @@ def present_dns(status: dict, settings: dict, leases, hosts, ranges, domains, er
         stats=stats if tone != "bad" else [],
         groups=groups if tone != "bad" else [],
     )
+    if tone != "bad":
+        presented["manage"] = True
+        presented["counts"] = {
+            "records": len(record_items),
+            "reservations": len(reservation_items),
+            "ranges": len(range_items),
+            "forwards": len(forward_items),
+            "leases": len(lease_items),
+        }
+        presented["sections"] = {
+            "records": record_items,
+            "reservations": reservation_items,
+            "ranges": range_items,
+            "forwards": forward_items,
+            "leases": lease_items,
+        }
+    return presented
 
 
-def opnsense_search(client: Client, url: str, paths: list[str]):
+def opnsense_search(client: Client, url: str, paths: list[str], row_count: int = 200):
     last_error = "No response"
     for path in paths:
         payload, error = opnsense_get(client, url, [path])
@@ -2377,9 +2549,9 @@ def opnsense_search(client: Client, url: str, paths: list[str]):
                 break
             continue
         body = payload if isinstance(payload, dict) else {}
-        if grid_rows(body):
+        if grid_rows(body) and int(body.get("total") or len(grid_rows(body))) <= len(grid_rows(body)):
             return body, ""
-        code, raw = client.call("POST", url + path, {"current": 1, "rowCount": 200, "sort": {}, "searchPhrase": ""})
+        code, raw = client.call("POST", url + path, {"current": 1, "rowCount": row_count, "sort": {}, "searchPhrase": ""})
         if code == 200:
             posted = json_body(raw)
             if isinstance(posted, dict):
@@ -2394,7 +2566,7 @@ def read_dns(client: Client, url: str, host: str) -> dict:
         return present_dns({}, {}, {}, {}, {}, {}, {"status": status_error}, host)
     settings, _settings_error = opnsense_get(client, url, ["/api/dnsmasq/settings/get"])
     leases, leases_error = opnsense_search(client, url, ["/api/dnsmasq/leases/search"])
-    hosts, _hosts_error = opnsense_search(client, url, ["/api/dnsmasq/settings/search_host", "/api/dnsmasq/settings/searchHost"])
+    hosts, _hosts_error = opnsense_search(client, url, ["/api/dnsmasq/settings/search_host", "/api/dnsmasq/settings/searchHost"], 1000)
     ranges, _ranges_error = opnsense_search(client, url, ["/api/dnsmasq/settings/search_range", "/api/dnsmasq/settings/searchRange"])
     domains, _domains_error = opnsense_search(client, url, ["/api/dnsmasq/settings/search_domain", "/api/dnsmasq/settings/searchDomain"])
     errors = {}
@@ -2412,6 +2584,100 @@ def read_dns(client: Client, url: str, host: str) -> dict:
         errors,
         host,
     )
+
+
+def configured_opnsense() -> tuple[str, Client]:
+    """The configured firewall only. Writes never target the HA peer."""
+    with CONFIG_LOCK:
+        stored = load_store().get("opnsense")
+    block = stored if isinstance(stored, dict) else None
+
+    def pick(name: str, env_name: str) -> str:
+        if block is not None and name in block:
+            return str(block.get(name) or "").strip()
+        return env(env_name)
+
+    url = base_url(pick("url", "OPNSENSE_URL"))
+    key, secret = pick("key", "OPNSENSE_KEY"), pick("secret", "OPNSENSE_SECRET")
+    if not url or not key or not secret:
+        raise ValueError("OPNsense is not configured")
+    token = base64.b64encode(f"{key}:{secret}".encode()).decode()
+    return url, Client({"Authorization": f"Basic {token}"})
+
+
+def dns_rejected(code: int, body) -> str:
+    if code == 403:
+        return "The key needs Services: Dnsmasq DNS/DHCP."
+    if isinstance(body, dict):
+        validations = body.get("validations")
+        if isinstance(validations, dict):
+            bits = []
+            for key, value in validations.items():
+                text = value.strip() if isinstance(value, str) else ""
+                if text:
+                    bits.append(f"{key}: {text}")
+            if bits:
+                return "; ".join(bits)[:300]
+        if str(body.get("result") or body.get("status") or "") == "failed":
+            return "OPNsense rejected the change"
+    if code == 401:
+        return "Login was refused"
+    if code != 200:
+        return f"HTTP {code}"
+    return ""
+
+
+def apply_dns(kind: str, action: str, uuid: str, fields: dict) -> dict:
+    """One dnsmasq settings write, then reconfigure. Does not poll."""
+    spec = DNS_WRITE.get(kind)
+    if spec is None or action not in {"add", "set", "del"}:
+        raise ValueError("Unknown change")
+    if action != "add" and not UUID_RE.match(uuid or ""):
+        raise ValueError("Unknown row")
+    fields = fields if isinstance(fields, dict) else {}
+    node = {key: plain_text(fields.get(key)) for key in spec["fields"]}
+    if kind == "record":
+        node["hwaddr"] = ""
+    if kind == "reservation" and not node["hwaddr"]:
+        raise ValueError("A reservation needs a MAC address")
+    if kind == "reservation" and not node["ip"]:
+        raise ValueError("A reservation needs an IP address")
+    if kind == "record" and not (node["host"] or node["domain"]):
+        raise ValueError("A record needs a hostname")
+    if kind == "range" and not (node["start_addr"] and node["end_addr"]):
+        raise ValueError("A range needs a start and an end")
+    if kind == "forward" and not node["domain"]:
+        raise ValueError("A forward needs a domain")
+    url, client = configured_opnsense()
+    if action == "del":
+        path, sent = spec["del"] + uuid, None
+    elif action == "set":
+        path, sent = spec["set"] + uuid, {spec["node"]: node}
+    else:
+        path, sent = spec["add"], {spec["node"]: node}
+    try:
+        code, raw = client.call("POST", url + path, sent)
+    except Exception as exc:
+        raise ValueError(tidy_error(exc)) from exc
+    body = json_body(raw)
+    reason = dns_rejected(code, body)
+    if reason:
+        raise ValueError(reason)
+    try:
+        rcode, rraw = client.call("POST", url + "/api/dnsmasq/service/reconfigure", {})
+    except Exception as exc:
+        raise ValueError(tidy_error(exc)) from exc
+    reload_reason = dns_rejected(rcode, json_body(rraw))
+    if reload_reason:
+        raise ValueError(reload_reason)
+    wake_poller()
+    saved = dict(node)
+    saved["uuid"] = plain_text(body.get("uuid")) if isinstance(body, dict) else ""
+    if not saved["uuid"]:
+        saved["uuid"] = uuid
+    if kind == "range":
+        saved["label"] = plain_text(fields.get("label")) or saved.get("interface") or ""
+    return saved
 
 
 def fetch_opnsense(url: str, token: str, paths: list[str]):
@@ -3032,6 +3298,7 @@ def collect_opnsense() -> dict:
         "disk": ["/api/diagnostics/system/system_disk", "/api/diagnostics/system/systemDisk"],
         "states": ["/api/diagnostics/firewall/pf_states", "/api/diagnostics/firewall/pfStates"],
         "interfaces": ["/api/interfaces/overview/export"],
+        "gateway_cfg": ["/api/routing/settings/search_gateway"],
         "ha_vip": ["/api/diagnostics/interface/get_vip_status", "/api/diagnostics/interface/getVipStatus"],
         "ha_carp": ["/api/diagnostics/interface/get_carp_status", "/api/diagnostics/interface/getCarpStatus"],
         "fwlog": ["/api/diagnostics/firewall/log"],
@@ -3082,10 +3349,13 @@ def collect_opnsense() -> dict:
             interfaces if interfaces else [],
             cpu_used,
         )
+        gateway_cfg, _cfg_err = got["gateway_cfg"]
+        gateway_rows = gateway_cfg.get("rows") if isinstance(gateway_cfg, dict) else None
         presented["charts"] = remember_firewall(
             cpu_percent(resources, cpu_used),
             memory_percent(resources),
             interfaces if interfaces else [],
+            gateway_rows if isinstance(gateway_rows, list) else [],
         )
         notes = []
         if gw_err and not items:
@@ -3486,6 +3756,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "text/plain; charset=utf-8", b"Not found")
 
     def do_POST(self):  # noqa: N802
+        if urlparse(self.path).path.startswith("/api/dns/"):
+            self._dns_request("POST")
+            return
         app = self._admin_app()
         if not app:
             self._json(404, {"error": "Unknown app"})
@@ -3503,6 +3776,9 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, saved)
 
     def do_DELETE(self):  # noqa: N802
+        if urlparse(self.path).path.startswith("/api/dns/"):
+            self._dns_request("DELETE")
+            return
         app = self._admin_app()
         if not app:
             self._json(404, {"error": "Unknown app"})
@@ -3513,6 +3789,39 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(exc)})
             return
         self._json(200, cleared)
+
+    def _dns_request(self, method: str) -> None:
+        parts = [part for part in urlparse(self.path).path.split("/") if part]
+        if len(parts) < 3 or parts[0] != "api" or parts[1] != "dns" or parts[2] not in DNS_WRITE or len(parts) > 4:
+            self._json(404, {"error": "Unknown change"})
+            return
+        kind = parts[2]
+        uuid = parts[3] if len(parts) == 4 else ""
+        fields = {}
+        if method != "DELETE":
+            length = int(self.headers.get("Content-Length") or 0)
+            if length < 0 or length > 65536:
+                self._json(400, {"error": "Expected a small JSON body"})
+                return
+            if length:
+                try:
+                    loaded = json.loads(self.rfile.read(length).decode())
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "Expected JSON"})
+                    return
+                if not isinstance(loaded, dict):
+                    self._json(400, {"error": "Expected JSON"})
+                    return
+                fields = loaded
+        action = "del" if method == "DELETE" else ("set" if uuid else "add")
+        try:
+            row = apply_dns(kind, action, uuid, fields)
+        except ValueError as exc:
+            message = str(exc) or "Could not save"
+            code = 403 if message.startswith("The key needs Services") else 400
+            self._json(code, {"error": message})
+            return
+        self._json(200, {"ok": True, "row": row})
 
     def _admin_app(self) -> str:
         parts = [part for part in urlparse(self.path).path.split("/") if part]
@@ -3860,6 +4169,14 @@ def self_test() -> None:
     assert running["groups"][0]["rows"][0]["state"] == "Reserved"
     assert running["groups"][2]["rows"][0]["name"] == "printer.lan"
     assert running["groups"][3]["rows"][0]["meta"] == "192.0.2.1"
+    assert running["manage"] is True
+    assert host_kind({"host": "printer", "hwaddr": ""}) == "record"
+    assert host_kind({"host": "phone", "hwaddr": "00:11:22:33:44:55"}) == "reservation"
+    assert running["sections"]["records"][0]["host"] == "printer"
+    assert running["sections"]["records"][0]["hwaddr"] == ""
+    assert running["sections"]["reservations"] == []
+    assert running["counts"]["records"] == 1
+    assert off.get("manage") is not True
     stopped = present_dns({"status": "stopped"}, {"dnsmasq": {"enabled": "1"}}, {}, {}, {}, {}, {}, "fw.lan")
     assert stopped["tone"] == "bad"
     ha_on = present_ha(
@@ -4113,6 +4430,42 @@ def self_test() -> None:
     assert only_virt["cpu"] == [None, None]
     assert only_virt["throughput"]["name"] == "VLAN"
     assert only_virt["throughput"]["in"][1] == round(1024 * 1024 / 10, 2)
+    assert only_virt["wan"] == ""
+    assert "VLAN" in only_virt["note"]
+    busy_lan = {"id": "igc0", "name": "LAN", "device": "igc0", "ident": "lan", "physical": True, "rx": 1000.0, "tx": 1000.0}
+    quiet_wan = {"id": "pppoe1", "name": "WAN", "device": "pppoe1", "ident": "wan", "physical": False, "rx": 10.0, "tx": 10.0}
+    later_lan = dict(busy_lan, rx=busy_lan["rx"] + 5_000_000, tx=busy_lan["tx"] + 5_000_000)
+    later_wan = dict(quiet_wan, rx=quiet_wan["rx"] + 100, tx=quiet_wan["tx"] + 40)
+    wan_gateways = [{"name": "WAN_PPPOE", "interface": "wan", "ipprotocol": "inet", "defaultgw": True, "disabled": False}]
+    picked = firewall_charts(
+        [
+            {"t": 1.0, "cpu": 1, "mem": 1, "ifaces": [dict(busy_lan), dict(quiet_wan)]},
+            {"t": 11.0, "cpu": 1, "mem": 1, "ifaces": [later_lan, later_wan]},
+        ],
+        wan_gateways,
+    )
+    assert picked["throughput"]["name"] == "WAN"
+    assert picked["throughput"]["id"] == "pppoe1"
+    assert picked["wan"] == "pppoe1"
+    assert picked["note"] == ""
+    assert picked["throughput"]["in"][0] is None
+    assert picked["throughput"]["in"][1] == 10
+    assert {item["name"] for item in picked["interfaces"]} == {"LAN", "WAN"}
+    assert [item["id"] for item in picked["interfaces"]] == ["pppoe1", "igc0"]
+    by_name = firewall_charts(
+        [
+            {"t": 1.0, "cpu": 1, "mem": 1, "ifaces": [dict(busy_lan), dict(quiet_wan)]},
+            {"t": 11.0, "cpu": 1, "mem": 1, "ifaces": [later_lan, later_wan]},
+        ]
+    )
+    assert by_name["throughput"]["name"] == "WAN"
+    assert gateway_wan_interface(
+        [
+            {"interface": "opt1", "ipprotocol": "inet6", "defaultgw": True},
+            {"interface": "wan", "ipprotocol": "inet", "defaultgw": True, "disabled": False},
+        ]
+    ) == "wan"
+    assert gateway_wan_interface([{"interface": "wan", "defaultgw": True, "disabled": True}, {"interface": "lan", "defaultgw": True}]) == "lan"
     kept = []
     for i in range(34):
         push_sample(kept, {"t": i, "cpu": i, "mem": i, "ifaces": []})
