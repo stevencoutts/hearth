@@ -810,6 +810,7 @@ def switching_graph(devices: list) -> dict:
 
 RADIO_BANDS = {"ng": "2.4 GHz", "na": "5 GHz", "6e": "6 GHz"}
 CLIENT_CAP = 24
+AP_CLIENT_CAP = 40
 
 
 def radio_label(radio: dict) -> str:
@@ -994,6 +995,179 @@ def client_byte_totals(clients: list, ap_macs: set[str]) -> dict[str, tuple[floa
     return {mac: (slot[0], slot[1]) for mac, slot in found.items()}
 
 
+def plain_field(device: dict, *keys: str) -> str:
+    for key in keys:
+        if key not in device or device.get(key) is None:
+            continue
+        text = str(device.get(key)).strip()
+        if text and text.lower() not in {"none", "null"}:
+            return text
+    return ""
+
+
+def percent_field(source: dict, key: str) -> str:
+    if not isinstance(source, dict) or key not in source or source.get(key) is None:
+        return ""
+    number = as_float(source.get(key))
+    if number is None:
+        return str(source.get(key)).strip()
+    return trim_num(number) + "%"
+
+
+def channel_field(value) -> str:
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int):
+        return str(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"none", "null"}:
+        return ""
+    return text
+
+
+def width_field(value) -> str:
+    text = channel_field(value)
+    if text.isdigit():
+        return text + " MHz"
+    return text
+
+
+def radio_rows(device: dict) -> list[dict]:
+    table = device.get("radio_table") if isinstance(device.get("radio_table"), list) else []
+    stats = device.get("radio_table_stats") if isinstance(device.get("radio_table_stats"), list) else []
+    by_name: dict[str, dict] = {}
+    by_radio: dict[str, dict] = {}
+    for item in stats:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        if name:
+            by_name[name] = item
+        code = str(item.get("radio") or "")
+        if code and code not in by_radio:
+            by_radio[code] = item
+    source = [item for item in table if isinstance(item, dict)] or [item for item in stats if isinstance(item, dict)]
+    rows = []
+    for item in source:
+        stat = by_name.get(str(item.get("name") or "")) or by_radio.get(str(item.get("radio") or "")) or {}
+        row: dict = {}
+        code = str(item.get("radio") or stat.get("radio") or "").strip()
+        band = RADIO_BANDS.get(code.lower(), code)
+        if band:
+            row["band"] = band
+        channel = channel_field(item.get("channel")) if "channel" in item else channel_field(stat.get("channel")) if "channel" in stat else ""
+        if channel:
+            row["channel"] = channel
+        if "ht" in item:
+            width = width_field(item.get("ht"))
+        elif "bw" in item:
+            width = width_field(item.get("bw"))
+        elif "bw" in stat:
+            width = width_field(stat.get("bw"))
+        else:
+            width = ""
+        if width:
+            row["width"] = width
+        power_source = stat if "tx_power" in stat and stat.get("tx_power") is not None else item
+        if "tx_power" in power_source and power_source.get("tx_power") is not None:
+            power = as_float(power_source.get("tx_power"))
+            if power is not None:
+                row["tx_power"] = trim_num(power) + " dBm"
+        if "cu_total" in stat and stat.get("cu_total") is not None:
+            used = as_float(stat.get("cu_total"))
+            if used is not None:
+                row["utilization"] = trim_num(used) + "%"
+        if "num_sta" in stat and stat.get("num_sta") is not None:
+            stations = as_float(stat.get("num_sta"))
+            if stations is not None:
+                row["clients"] = int(stations)
+        if row:
+            rows.append(row)
+    return rows
+
+
+def ap_uplink_text(device: dict, parent, note: str) -> str:
+    uplink = device.get("uplink") if isinstance(device.get("uplink"), dict) else {}
+    kind = str(uplink.get("type") or "").lower()
+    port_num = as_float(uplink.get("port_idx")) if "port_idx" in uplink and not isinstance(uplink.get("port_idx"), bool) else None
+    # port_idx below 1 is UniFi's wireless uplink, not a switch port.
+    meshed = kind == "wireless" or (port_num is not None and port_num < 1 and parent is not None)
+    if meshed:
+        if parent is not None:
+            text = "Meshed to " + str(device_name(parent))
+        else:
+            named = str(uplink.get("uplink_device_name") or "").strip()
+            text = "Meshed to " + named if named else "Meshed"
+        if "speed" in uplink:
+            speed = link_speed(uplink.get("speed"))
+            if speed is not None:
+                text += f" · {speed} Mb/s"
+        return text
+    if note and note != "No uplink":
+        return note
+    return ""
+
+
+def ap_client_rows(device: dict, clients: list) -> tuple[list[dict], int]:
+    mac = mac_of(device)
+    found = []
+    if not mac:
+        return [], 0
+    for client in clients:
+        if not isinstance(client, dict) or client_wired(client) is not False:
+            continue
+        if norm_mac(client.get("ap_mac") or client.get("apMac")) != mac:
+            continue
+        row = {}
+        name = client_display_name(client)
+        if name:
+            row["hostname"] = name
+        dbm = client_signal_dbm(client)
+        if dbm is not None:
+            shown = str(int(dbm)) if dbm == int(dbm) else trim_num(dbm)
+            row["signal"] = shown + " dBm"
+        if row:
+            found.append(row)
+    found.sort(key=lambda row: row.get("hostname", "").lower())
+    return found[:AP_CLIENT_CAP], len(found)
+
+
+def ap_detail(device: dict, ident: str, parent, note: str, clients: list) -> dict:
+    detail = {"id": ident, "name": str(device_name(device)), "state": device_state(device), "tone": device_tone(device)}
+    model = str(device.get("model") or device.get("shortname") or "").strip()
+    if model:
+        detail["model"] = model
+    for key, label in (("version", "firmware"), ("ip", "ip")):
+        text = plain_field(device, key)
+        if text:
+            detail[label] = text
+    mac = plain_field(device, "mac", "macAddress")
+    if mac:
+        detail["mac"] = mac
+    if "uptime" in device and device.get("uptime") is not None:
+        detail["uptime"] = human_uptime(device.get("uptime"))
+    stats = device.get("system-stats") if isinstance(device.get("system-stats"), dict) else {}
+    cpu = percent_field(stats, "cpu")
+    if cpu:
+        detail["cpu"] = cpu
+    memory = percent_field(stats, "mem")
+    if memory:
+        detail["memory"] = memory
+    radios = radio_rows(device)
+    if radios:
+        detail["radios"] = radios
+    uplink = ap_uplink_text(device, parent, note)
+    if uplink:
+        detail["uplink"] = uplink
+    rows, total = ap_client_rows(device, clients)
+    detail["clients"] = rows
+    if total > len(rows):
+        detail["clients_total"] = total
+    return detail
+
+
 def station_ap_name(client: dict, ap_by_mac: dict, aps: list) -> str:
     device = ap_by_mac.get(norm_mac(client.get("ap_mac") or client.get("apMac")))
     if device is not None:
@@ -1033,6 +1207,7 @@ def wireless_view(devices: list, clients: list) -> dict:
     nodes = []
     edges = []
     rows = []
+    details = []
     seen_switch: set[str] = set()
     device_bytes = False
     counters = []
@@ -1096,6 +1271,7 @@ def wireless_view(devices: list, clients: list) -> dict:
         )
         rows.append(
             {
+                "id": ident,
                 "name": name,
                 "model": model,
                 "state": state,
@@ -1105,6 +1281,7 @@ def wireless_view(devices: list, clients: list) -> dict:
                 "uplink": note,
             }
         )
+        details.append(ap_detail(device, ident, parent, note, clients))
         rx, tx = switch_bytes(device)
         if rx is not None or tx is not None:
             device_bytes = True
@@ -1148,6 +1325,7 @@ def wireless_view(devices: list, clients: list) -> dict:
         "nodes": nodes,
         "edges": edges,
         "rows": rows,
+        "details": details,
         "client_rows": client_rows,
         "client_total": len(named),
         "show_signal": any(client_signal_text(client) for client in named),
@@ -2355,6 +2533,132 @@ def as_int_total(value) -> int | None:
     if number is None:
         return None
     return int(number)
+
+
+class UnifiError(ValueError):
+    def __init__(self, message: str, code: int = 400):
+        super().__init__(message)
+        self.code = code
+
+
+def unifi_refusal(code: int, payload) -> str:
+    """Name a refused login or a missing device permission. Never echo a key or cookie."""
+    if code == 401:
+        return "The API key was refused"
+    if code == 403:
+        return "The key needs permission to change devices"
+    if isinstance(payload, dict):
+        meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+        text = payload.get("message") if isinstance(payload.get("message"), str) else ""
+        if not text and isinstance(meta.get("msg"), str):
+            text = meta["msg"]
+        text = text.strip()
+        lowered = text.lower()
+        if text and not any(word in lowered for word in ("api key", "apikey", "cookie", "token", "password", "secret")):
+            return text[:300]
+    if code and code != 200:
+        return f"HTTP {code}"
+    return ""
+
+
+def configured_unifi() -> tuple[str, str, Client]:
+    with CONFIG_LOCK:
+        stored = load_store().get("unifi")
+    block = stored if isinstance(stored, dict) else None
+
+    def pick(name: str, default: str = "") -> str:
+        if block is not None and name in block:
+            return str(block.get(name) or "").strip()
+        return env(APPS["unifi"]["env"][name], default)
+
+    url = base_url(pick("url"))
+    site = pick("site", "default") or "default"
+    key, user, password = pick("api_key"), pick("user"), pick("password")
+    if not url or not (key or (user and password)):
+        raise UnifiError("UniFi is not configured")
+    client = Client({"X-API-KEY": key} if key else None)
+    if not key:
+        try:
+            unifi_login(client, url, user, password)
+        except RuntimeError as exc:
+            message = str(exc)
+            code = 401 if "refused" in message.lower() else 400
+            raise UnifiError(message, code) from exc
+    return url, site, client
+
+
+def snapshot_ap(ap_id: str) -> dict:
+    """One access point from the stored UniFi snapshot. Does not call UniFi."""
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT body FROM snapshot WHERE source = %s", ("unifi",)).fetchone()
+    except Exception as exc:
+        raise UnifiError("Database unavailable") from exc
+    body = row[0] if row else {}
+    if isinstance(body, str):
+        body = json.loads(body)
+    wireless = body.get("wireless") if isinstance(body, dict) else None
+    details = wireless.get("details") if isinstance(wireless, dict) else None
+    for item in details or []:
+        if isinstance(item, dict) and str(item.get("id") or "") == ap_id:
+            return item
+    raise UnifiError("Unknown access point", 404)
+
+
+def integration_root(client: Client, url: str, site: str) -> str:
+    code, raw = client.call("GET", url + "/proxy/network/integration/v1/sites")
+    payload = json_body(raw)
+    if code in (401, 403):
+        raise UnifiError(unifi_refusal(code, payload), code)
+    if code != 200:
+        raise UnifiError(unifi_refusal(code, payload) or "UniFi did not list sites")
+    chosen = None
+    for item in data_list(payload):
+        if not isinstance(item, dict):
+            continue
+        names = {str(item.get("id") or ""), str(item.get("internalReference") or ""), str(item.get("name") or "")}
+        if site in names or chosen is None:
+            chosen = item
+            if site in names:
+                break
+    if not chosen or not chosen.get("id"):
+        raise UnifiError("API key worked, but no site was listed")
+    return f"{url}/proxy/network/integration/v1/sites/{chosen['id']}"
+
+
+def restart_access_point(ap_id: str) -> dict:
+    """Restart one snapshot access point. The integration API accepts only RESTART."""
+    detail = snapshot_ap(ap_id)
+    mac = norm_mac(detail.get("mac"))
+    if not mac:
+        raise UnifiError("This access point has no MAC in the snapshot")
+    url, site, client = configured_unifi()
+    root = integration_root(client, url, site)
+    code, raw = client.call("GET", root + "/devices?limit=200&offset=0")
+    payload = json_body(raw)
+    if code in (401, 403):
+        raise UnifiError(unifi_refusal(code, payload), code)
+    if code != 200:
+        raise UnifiError(unifi_refusal(code, payload) or "UniFi did not list devices")
+    matches = [
+        item
+        for item in data_list(payload)
+        if isinstance(item, dict) and norm_mac(item.get("macAddress") or item.get("mac")) == mac
+    ]
+    if len(matches) != 1 or not matches[0].get("id"):
+        raise UnifiError("UniFi did not identify that access point")
+    code, raw = client.call(
+        "POST",
+        root + "/devices/" + quote(str(matches[0]["id"]), safe="") + "/actions",
+        {"action": "RESTART"},
+    )
+    payload = json_body(raw)
+    status = payload.get("statusCode") if isinstance(payload, dict) else None
+    if code not in (200, 202, 204) or (isinstance(status, int) and status >= 400):
+        refused = status if isinstance(status, int) and status >= 400 else code
+        raise UnifiError(unifi_refusal(refused, payload) or "UniFi rejected the restart", 403 if refused == 403 else 401 if refused == 401 else 400)
+    wake_poller()
+    return {"ok": True}
 
 
 def opnsense_get(client: Client, url: str, paths: list[str]):
@@ -4359,6 +4663,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         path = urlparse(self.path).path
+        if path.startswith("/api/wireless/"):
+            self._wireless_request()
+            return
         if path.startswith("/api/dns/"):
             self._dns_request("POST")
             return
@@ -4469,6 +4776,35 @@ class Handler(BaseHTTPRequestHandler):
             self._json(code, {"error": str(exc) or "Could not save"})
             return
         self._json(200, {"ok": True, "row": row})
+
+    def _wireless_request(self) -> None:
+        parts = [unquote(part) for part in urlparse(self.path).path.split("/") if part]
+        if len(parts) != 4 or parts[0] != "api" or parts[1] != "wireless" or parts[2] != "ap":
+            self._json(404, {"error": "Unknown access point"})
+            return
+        ap_id = parts[3].strip()
+        if not ap_id or len(ap_id) > 80:
+            self._json(400, {"error": "Unknown access point"})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if length < 0 or length > 65536:
+            self._json(400, {"error": "Expected a small JSON body"})
+            return
+        try:
+            loaded = json.loads(self.rfile.read(length).decode()) if length else {}
+        except json.JSONDecodeError:
+            self._json(400, {"error": "Expected JSON"})
+            return
+        if not isinstance(loaded, dict) or loaded.get("confirm") is not True:
+            self._json(400, {"error": "Confirm the restart"})
+            return
+        try:
+            saved = restart_access_point(ap_id)
+        except UnifiError as exc:
+            code = exc.code if exc.code in (400, 401, 403, 404) else 400
+            self._json(code, {"error": str(exc) or "Could not restart"})
+            return
+        self._json(200, saved)
 
     def _admin_app(self) -> str:
         parts = [part for part in urlparse(self.path).path.split("/") if part]
@@ -4719,6 +5055,59 @@ def self_test() -> None:
     assert placed["wireless"]["client_total"] == 1
     assert placed["wireless"]["show_signal"] is True
     assert placed["wireless"]["counters"] == [{"id": "ap1", "name": "Loft", "model": "U7-Pro", "rx": 100.0, "tx": 40.0}]
+    loft_detail = next(item for item in placed["wireless"]["details"] if item["name"] == "Loft")
+    assert loft_detail["id"] == "ap1"
+    assert loft_detail["model"] == "U7-Pro"
+    assert loft_detail["mac"] == "ap1"
+    assert "firmware" not in loft_detail and "ip" not in loft_detail and "cpu" not in loft_detail
+    assert "memory" not in loft_detail and "uptime" not in loft_detail
+    assert loft_detail["radios"] == [{"band": "2.4 GHz", "channel": "6"}, {"band": "5 GHz", "channel": "auto"}]
+    assert loft_detail["uplink"] == "Uplink port 1 · 1000 Mb/s → Core port 5"
+    assert loft_detail["clients"] == [{"hostname": "phone", "signal": "-54 dBm"}]
+    hall_detail = next(item for item in placed["wireless"]["details"] if item["name"] == "Hall")
+    assert hall_detail["uplink"] == "Uplink port 2 → Loft"
+    assert hall_detail["clients"] == [{"signal": "-70 dBm"}]
+    assert "hostname" not in hall_detail["clients"][0]
+    barn_detail = next(item for item in placed["wireless"]["details"] if item["name"] == "Barn")
+    assert "uplink" not in barn_detail and "radios" not in barn_detail
+    assert barn_detail["clients"] == []
+    assert next(item for item in mesh_port["wireless"]["details"] if item["name"] == "Hall")["uplink"] == "Meshed to Loft"
+    paula = present_unifi(
+        [],
+        [
+            {"name": "Office", "mac": "ap1", "type": "uap", "state": 1},
+            {
+                "name": "Paula",
+                "mac": "pa",
+                "type": "uap",
+                "model": "UAL6",
+                "version": "6.7.57",
+                "ip": "10.0.0.8",
+                "state": 1,
+                "uptime": 90,
+                "system-stats": {"cpu": "3.9", "mem": "34.0"},
+                "radio_table": [{"radio": "na", "name": "rai0", "channel": "auto", "ht": 40, "tx_power_mode": "medium"}],
+                "radio_table_stats": [{"radio": "na", "name": "rai0", "channel": 44, "tx_power": 14, "cu_total": 19, "num_sta": 4}],
+                "uplink": {"type": "wireless", "uplink_mac": "ap1", "port_idx": -1, "speed": 400, "uplink_device_name": "Office"},
+            },
+        ],
+        [{"hostname": "laptop", "is_wired": False, "ap_mac": "pa", "signal": -63}, {"is_wired": True, "ap_mac": "pa", "hostname": "desk"}],
+        "udm.lan",
+    )
+    paula_detail = next(item for item in paula["wireless"]["details"] if item["name"] == "Paula")
+    assert paula_detail["firmware"] == "6.7.57"
+    assert paula_detail["ip"] == "10.0.0.8"
+    assert paula_detail["uptime"] == "1m"
+    assert paula_detail["cpu"] == "3.9%"
+    assert paula_detail["memory"] == "34%"
+    assert paula_detail["radios"] == [{"band": "5 GHz", "channel": "auto", "width": "40 MHz", "tx_power": "14 dBm", "utilization": "19%", "clients": 4}]
+    assert paula_detail["uplink"] == "Meshed to Office · 400 Mb/s"
+    assert paula_detail["clients"] == [{"hostname": "laptop", "signal": "-63 dBm"}]
+    assert "temperature" not in json.dumps(paula_detail)
+    assert unifi_refusal(401, {}) == "The API key was refused"
+    assert unifi_refusal(403, {"message": "api.err.NoPermission"}) == "The key needs permission to change devices"
+    assert unifi_refusal(400, {"message": "Invalid channel"}) == "Invalid channel"
+    assert unifi_refusal(400, {"message": "bad api key abc"}) == "HTTP 400"
     named_only = present_unifi([], [loft_ap], [{"hostname": "phone", "is_wired": False, "ap_mac": "ap1", "radio": "ng", "channel": 6}], "udm.lan")
     assert named_only["wireless"]["show_signal"] is False
     assert named_only["wireless"]["client_rows"][0]["signal"] == ""

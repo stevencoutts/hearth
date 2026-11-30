@@ -11,22 +11,113 @@
       color-scheme: dark;
       --bg: #04070d;
       --panel: rgba(7, 18, 30, 0.92);
+      --sheet: rgba(7, 18, 30, 0.96);
       --ink: #e7f7fb;
       --muted: #7f9eab;
       --faint: #4e6c78;
+      --ice: #9ad4e2;
+      --out: #c5dbe3;
       --line: rgba(80, 214, 232, 0.32);
+      --hair: rgba(80, 214, 232, 0.18);
+      --hair-soft: rgba(80, 214, 232, 0.12);
+      --axis: rgba(80, 214, 232, 0.22);
+      --split: rgba(80, 214, 232, 0.28);
+      --pill: rgba(80, 214, 232, 0.35);
       --cyan: #3ee0f0;
       --warn: #ff9a3c;
       --bad: #ff5a4a;
       --idle: #5d7682;
+      --wash: rgba(62, 224, 240, 0.08);
+      --nav-on: rgba(62, 224, 240, 0.06);
+      --hover: rgba(62, 224, 240, 0.05);
+      --port-idle: rgba(80, 214, 232, 0.16);
+      --port-dim: rgba(80, 214, 232, 0.18);
+      --well: rgba(4, 12, 20, 0.65);
+      --field: #071018;
+      --node: #07121e;
+      --veil: rgba(4, 7, 13, 0.72);
+      --inset: rgba(0, 170, 200, 0.05);
+      --glow-a: rgba(0, 180, 210, 0.16);
+      --glow-b: rgba(0, 90, 120, 0.12);
+      --caution: rgba(255, 154, 60, 0.55);
+      --good: #3dff8a;
+      --good-num: #3dff8a;
+      --good-ink: #d8ffe8;
+      --warn-ink: #ffe3c4;
+      --bad-ink: #ffd0ca;
+      --bay-ok: #0c1c14;
+      --bay-warn: #1c1408;
+      --bay-bad: #1c0c0a;
+      --bay-empty: #05080e;
+      --bay-empty-edge: #152028;
+      --bay-empty-ink: #3d5160;
+      --cavity-up: #082116;
+      --cavity-down: #020408;
+      --chassis: #061018;
+      --screen: #04080e;
+      --glass: #071820;
+      --glass-edge: #16424c;
+      --dock: #071018;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --sheet: #ffffff;
+      --ink: #141a1e;
+      --muted: #3d5662;
+      --faint: #5a7080;
+      --ice: #0c6676;
+      --out: #4a6878;
+      --line: rgba(8, 88, 104, 0.45);
+      --hair: rgba(8, 88, 104, 0.28);
+      --hair-soft: rgba(8, 88, 104, 0.16);
+      --axis: rgba(8, 88, 104, 0.34);
+      --split: rgba(8, 88, 104, 0.32);
+      --pill: rgba(8, 88, 104, 0.45);
+      --cyan: #0b6e80;
+      --warn: #c45e00;
+      --bad: #c43328;
+      --idle: #5c7280;
+      --wash: rgba(11, 110, 128, 0.10);
+      --nav-on: rgba(11, 110, 128, 0.10);
+      --hover: rgba(11, 110, 128, 0.08);
+      --port-idle: rgba(8, 88, 104, 0.18);
+      --port-dim: rgba(8, 88, 104, 0.22);
+      --well: #e7eef2;
+      --field: #ffffff;
+      --node: #f7fafb;
+      --veil: rgba(20, 26, 30, 0.46);
+      --inset: rgba(8, 88, 104, 0.05);
+      --glow-a: rgba(12, 120, 140, 0.10);
+      --glow-b: rgba(12, 90, 110, 0.07);
+      --caution: rgba(196, 94, 0, 0.72);
+      --good: #3dff8a;
+      --good-num: #0e7a34;
+      --good-ink: #0d5c2e;
+      --warn-ink: #8a4500;
+      --bad-ink: #8e241c;
+      --bay-ok: #e7f8ee;
+      --bay-warn: #fff4e8;
+      --bay-bad: #ffeceb;
+      --bay-empty: #e6eef2;
+      --bay-empty-edge: #b7c6ce;
+      --bay-empty-ink: #5e727e;
+      --cavity-up: #d4f5e2;
+      --cavity-down: #dce6eb;
+      --chassis: #f7f9fb;
+      --screen: #e4ebf0;
+      --glass: #f3f7f9;
+      --glass-edge: #7f9eab;
+      --dock: #eef3f6;
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
     body {
       min-height: 100%;
       background:
-        radial-gradient(900px 420px at 78% -10%, rgba(0, 180, 210, 0.16), transparent 60%),
-        radial-gradient(700px 480px at 0% 100%, rgba(0, 90, 120, 0.12), transparent 55%),
+        radial-gradient(900px 420px at 78% -10%, var(--glow-a), transparent 60%),
+        radial-gradient(700px 480px at 0% 100%, var(--glow-b), transparent 55%),
         var(--bg);
       color: var(--ink);
       font: 13px/1.35 "Segoe UI", "Avenir Next", sans-serif;
@@ -36,9 +127,9 @@
     .top, .panel, .figure {
       background: var(--panel);
       border: 1px solid var(--line);
-      box-shadow: inset 0 0 24px rgba(0, 170, 200, 0.05);
+      box-shadow: inset 0 0 24px var(--inset);
     }
-    .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 12px 14px 0; padding: 8px 14px; }
+    .top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin: 12px 14px 0; padding: 8px 14px; }
     .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
     h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.22em; }
     .pipe { color: var(--faint); }
@@ -49,10 +140,17 @@
     .summary.idle, .num.idle, .state.idle, .node-role.idle { color: var(--idle); }
     .clock { margin: 0; text-align: right; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
     .clock strong { display: block; color: var(--ink); font-size: 16px; font-weight: 560; letter-spacing: 0.04em; }
-    .body { min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); margin: 10px 14px; border: 1px solid var(--line); background: rgba(4, 12, 20, 0.65); }
+    .head-side { display: flex; align-items: center; gap: 14px; flex: none; }
+    .theme { display: flex; border: 1px solid var(--line); }
+    .theme button { border: 0; background: transparent; color: var(--muted); padding: 6px 9px; }
+    .theme button.on { color: var(--cyan); background: var(--nav-on); }
+    #bay-ok feDropShadow { flood-color: var(--good); }
+    #bay-warn feDropShadow { flood-color: var(--warn); }
+    #bay-bad feDropShadow { flood-color: var(--bad); }
+    .body { min-height: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); margin: 10px 14px; border: 1px solid var(--line); background: var(--well); }
     nav { border-right: 1px solid var(--line); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
     nav a { color: var(--muted); text-decoration: none; letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; padding: 8px 10px; border: 1px solid transparent; }
-    nav a.on { color: var(--cyan); border-color: var(--line); background: rgba(62, 224, 240, 0.06); }
+    nav a.on { color: var(--cyan); border-color: var(--line); background: var(--nav-on); }
     main { min-height: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
     .board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
     .heroes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -62,7 +160,7 @@
     .heroes .hero-card { padding: 10px 0 12px; }
     .hero-row { display: flex; align-items: stretch; }
     .hero-row .read { flex: 1 1 0; min-width: 0; padding: 0 12px; }
-    .hero-row .read + .read { box-shadow: inset 1px 0 0 rgba(80, 214, 232, 0.28); }
+    .hero-row .read + .read { box-shadow: inset 1px 0 0 var(--split); }
     .hero-card .unit { overflow-wrap: anywhere; }
     .heroes.compact .figure { padding: 6px 10px 8px; }
     .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
@@ -76,9 +174,9 @@
     .spark { width: 100%; height: 112px; display: block; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
-    .legend .out { color: #c5dbe3; }
+    .legend .out { color: var(--out); }
     .log-count { display: grid; gap: 4px; margin: 0 0 8px; }
-    .stack { display: flex; height: 7px; background: rgba(62, 224, 240, 0.08); }
+    .stack { display: flex; height: 7px; background: var(--wash); }
     .stack i { display: block; min-width: 3px; }
     .stack .pass { background: var(--cyan); }
     .stack .block { background: var(--warn); }
@@ -95,21 +193,20 @@
     .node-name { margin: 0; font-size: 16px; font-weight: 560; }
     .node-role { margin: 6px 0 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 22px; letter-spacing: 0.12em; text-transform: uppercase; }
     .node-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin-top: 12px; }
-    .node-grid i { display: block; color: #9ad4e2; font-style: normal; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 3px; }
+    .node-grid i { display: block; color: var(--ice); font-style: normal; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 3px; }
     .node-grid b { display: block; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; font-weight: 560; letter-spacing: 0; }
     .node-grid .unit { margin: 2px 0 0; }
-    .node.caution { border-color: rgba(255, 154, 60, 0.55); }
+    .node.caution { border-color: var(--caution); }
     .wireless-board { flex: none; min-height: auto; }
     .wireless-board > * { flex-shrink: 0; }
-    .wireless-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
-    .wireless-row > * { min-width: 0; }
-    .wireless-map { overflow: visible; min-height: 420px; }
-    .wireless-map .topo { flex: none; width: 100%; min-width: 0; height: auto; min-height: 380px; display: block; }
     .throughput-hero .spark { width: 100%; height: 248px; }
-    .throughput-hero .meter-top { border-bottom: 1px solid rgba(80, 214, 232, 0.18); padding-bottom: 7px; margin-bottom: 4px; }
+    .throughput-hero .meter-top { border-bottom: 1px solid var(--hair); padding-bottom: 7px; margin-bottom: 4px; }
     .throughput-hero h2 { border: 0; margin: 0; padding: 0; }
     .throughput-hero .legend { font-size: 13px; letter-spacing: 0.06em; }
-    .experience-plot { height: 220px; }
+    .experience { width: 100%; padding-top: 6px; padding-bottom: 6px; }
+    .experience h2 { margin-bottom: 2px; padding-bottom: 3px; }
+    .experience .panel-head .host { margin-top: 0; }
+    .experience-plot { width: 100%; height: 96px; margin-top: 4px; }
     .chassis { width: 560px; max-width: 100%; }
     .chassis svg { width: 100%; height: auto; display: block; }
     .dns-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
@@ -123,24 +220,51 @@
     .meter-name .unit { margin: 0; }
     .meter-top select.iface { flex: none; max-width: 46%; margin-left: auto; padding: 3px 6px; font-size: 11px; letter-spacing: 0.06em; }
     .bay-notes { display: flex; flex-wrap: wrap; gap: 2px 18px; }
-    .experience .exp-key { margin-top: 8px; }
+    .experience .exp-key { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 4px 22px; margin: 4px 0 0; }
+    .experience .exp-key b { display: inline; font-size: 15px; line-height: 1; margin: 0 0.35em 0 0; }
+    .experience .exp-key span { white-space: nowrap; }
+    .experience .exp-key .samples { margin-left: auto; color: var(--faint); }
     .exp-key { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 12px 0 0; }
     .exp-key span { color: var(--muted); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
     .exp-key b { display: block; color: var(--ink); font-size: 20px; font-weight: 560; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-bottom: 2px; }
     .exp-key .excellent b { color: var(--cyan); }
-    .exp-key .good b { color: #9ad4e2; }
+    .exp-key .good b { color: var(--ice); }
     .exp-key .fair b { color: var(--warn); }
     .exp-key .poor b { color: var(--bad); }
     .quiet h2 { color: var(--muted); }
     .quiet .state { font-size: 10px; }
     .wireless-lists { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr); }
     .ports { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
-    .ports i { width: 7px; height: 16px; background: rgba(80, 214, 232, 0.16); }
+    .ports i { width: 7px; height: 16px; background: var(--port-idle); }
     .ports i.on { background: var(--cyan); }
-    .port-block { padding: 8px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
-    .ap-block { padding: 8px 0 2px; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .port-block { padding: 8px 0; border-top: 1px solid var(--hair-soft); }
+    .ap-block { padding: 8px 0 2px; border-top: 1px solid var(--hair-soft); }
     .ap-block:first-child { border-top: 0; padding-top: 0; }
+    button.ap-block {
+      position: relative;
+      display: block; width: 100%; margin: 0; text-align: left; background: transparent; color: inherit;
+      font: inherit; letter-spacing: 0; text-transform: none; cursor: pointer;
+      border: 0; border-top: 1px solid var(--hair-soft);
+    }
+    .ap-photo {
+      position: absolute; right: 0; top: 50%; width: 48px; height: 48px;
+      transform: translateY(-50%); object-fit: contain; pointer-events: none;
+    }
+    button.ap-block:first-child { border-top: 0; }
+    button.ap-block:hover { background: var(--hover); }
     .ap-block .host, .ap-block .meta { margin-top: 3px; }
+    .ap-back {
+      position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 18px;
+      background: var(--veil);
+    }
+    .ap-card {
+      width: min(680px, 100%); max-height: min(82vh, 820px); overflow: auto;
+      background: var(--sheet); border: 1px solid var(--line);
+      box-shadow: inset 0 0 24px var(--inset); padding: 14px 16px 16px;
+    }
+    .ap-card h3 { margin: 14px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ice); }
+    .ap-tools { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .ap-tools input { flex: 1; min-width: 0; }
     .signal { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
     .sections > .column { min-height: auto; overflow: visible; }
     .sections > .column .rows { overflow: visible; min-height: auto; }
@@ -150,19 +274,19 @@
     .panel-head .host { margin-top: 4px; }
     .meta { overflow-wrap: anywhere; }
     .panel, .figure { padding: 10px 12px 12px; }
-    .panel h2, .figure h2 { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid rgba(80, 214, 232, 0.18); font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #9ad4e2; }
+    .panel h2, .figure h2 { margin: 0 0 10px; padding-bottom: 7px; border-bottom: 1px solid var(--hair); font-size: 11px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ice); }
     .meter h2 { margin: 0; padding: 0; border: 0; }
     .figures, .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
     .num { margin: 4px 0 0; font-size: 36px; line-height: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
     .unit, .host, .hint, .empty, .meta, .notice { margin: 6px 0 0; color: var(--faint); font-size: 11px; }
     .warning { margin: 8px 0 0; color: var(--warn); font-size: 12px; }
-    .row, .stat, .conn { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid rgba(80, 214, 232, 0.12); }
+    .row, .stat, .conn { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--hair-soft); }
     .nm { overflow-wrap: anywhere; }
     .state, .secret { flex: none; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
     .secret { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.04em; text-transform: none; color: var(--muted); }
     form { display: grid; gap: 8px; margin-top: 8px; }
     label { display: grid; gap: 4px; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-    input, select, button { font: inherit; color: var(--ink); background: #071018; border: 1px solid var(--line); padding: 7px 8px; }
+    input, select, button { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); padding: 7px 8px; }
     button { letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; cursor: pointer; }
     button.ghost { background: transparent; color: var(--muted); }
     .error { color: var(--bad); font-size: 12px; min-height: 1em; }
@@ -175,16 +299,19 @@
       .num, .heroes .num, .heroes .figure.emph .num, .heroes .read.emph .num { font-size: 26px; }
       .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
       .board { flex: none; height: auto; }
-      .heroes, .meters, .sections, .wireless-lists, .nodes, .wireless-row, .dns-counts, .pihole-status { grid-template-columns: 1fr; }
+      .heroes, .meters, .sections, .wireless-lists, .nodes, .dns-counts, .pihole-status { grid-template-columns: 1fr; }
       .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sections.fit { grid-template-rows: none; flex: none; }
       .topology .topo { height: 420px; flex: none; }
-      .wireless-map { min-height: 0; }
-      .wireless-map .topo { height: auto; min-height: 320px; }
       .column { overflow: visible; }
       .column .rows { overflow: visible; }
     }
   </style>
+  <script>
+    try {
+      if (localStorage.getItem("hearth.theme") === "light") document.documentElement.setAttribute("data-theme", "light");
+    } catch (err) {}
+  </script>
 </head>
 <body>
   <div class="shell">
@@ -194,8 +321,24 @@
         <span class="pipe">|</span>
         <p class="summary idle" id="summary">Reading the LAN…</p>
       </div>
-      <p class="clock"><strong id="clock">–:–</strong><span id="ago"></span></p>
+      <div class="head-side">
+        <div class="theme" role="group" aria-label="Theme">
+          <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-choice="dark" class="on" aria-pressed="true">Dark</button>
+        </div>
+        <p class="clock"><strong id="clock">–:–</strong><span id="ago"></span></p>
+      </div>
     </header>
+    <script>
+      (function () {
+        var light = document.documentElement.getAttribute("data-theme") === "light";
+        document.querySelectorAll("[data-theme-choice]").forEach(function (button) {
+          var on = button.getAttribute("data-theme-choice") === (light ? "light" : "dark");
+          button.classList.toggle("on", on);
+          button.setAttribute("aria-pressed", on ? "true" : "false");
+        });
+      })();
+    </script>
     <div class="body">
       <nav>
         <a href="/security">Security</a>
@@ -221,11 +364,23 @@
     let updated = null;
     let adminReady = false;
     let statusData = null;
+    const apDialog = { id: "", query: "", error: "", notice: "", confirm: false, pending: false, focus: false };
+
+    function restoreApFilter() {
+      if (!apDialog.focus) return;
+      apDialog.focus = false;
+      const field = page.querySelector("[data-ap-filter]");
+      if (!field) return;
+      field.focus();
+      const end = field.value.length;
+      field.setSelectionRange(end, end);
+    }
 
     function redraw() {
       if (!statusData || location.pathname === "/admin") return;
       const draw = PAGES[location.pathname] || renderSecurity;
       page.replaceChildren(draw(statusData));
+      restoreApFilter();
     }
 
     function el(tag, attrs, children) {
@@ -428,7 +583,7 @@
       });
       const nodes = [];
       if (defs.length) nodes.push(svg("defs", {}, defs));
-      nodes.push(svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "rgba(80,214,232,0.22)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+      nodes.push(svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
       nodes.push(...areas, ...strokes);
       return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", role: "img", "aria-label": label }, nodes);
     }
@@ -459,7 +614,7 @@
           el("h2", {}, [title]),
           el("b", { class: "meter-val" }, [value]),
         ]),
-        trendChart([{ values: series, color: "#3ee0f0", fill: true }], percentScale(series), title + ", " + known + (known === 1 ? " sample" : " samples")),
+        trendChart([{ values: series, color: "var(--cyan)", fill: true }], percentScale(series), title + ", " + known + (known === 1 ? " sample" : " samples")),
       ]);
     }
 
@@ -476,8 +631,8 @@
       const outgoing = chart.out || [];
       const rates = incoming.concat(outgoing).some((value) => typeof value === "number");
       const pair = [
-        { values: outgoing, color: "#c5dbe3", fill: true },
-        { values: incoming, color: "#3ee0f0", fill: true },
+        { values: outgoing, color: "var(--out)", fill: true },
+        { values: incoming, color: "var(--cyan)", fill: true },
       ];
       const heading = [
         el("h2", {}, [chart.name || "Throughput"]),
@@ -652,10 +807,10 @@
     }
 
     function toneColor(tone) {
-      if (tone === "bad") return "#ff5a4a";
-      if (tone === "warn") return "#ff9a3c";
-      if (tone === "ok") return "#3ee0f0";
-      return "#5d7682";
+      if (tone === "bad") return "var(--bad)";
+      if (tone === "warn") return "var(--warn)";
+      if (tone === "ok") return "var(--cyan)";
+      return "var(--idle)";
     }
 
     function nodeWidth(node) {
@@ -775,7 +930,7 @@
           parts.push(svg("text", {
             x: ((x1 + x2) / 2).toFixed(1),
             y: (mid - 6).toFixed(1),
-            fill: "#7f9eab",
+            fill: "var(--muted)",
             "font-size": 10,
             "text-anchor": "middle",
           }, [bits.join(" · ")]));
@@ -793,31 +948,31 @@
           width: item.w.toFixed(1),
           height: item.h.toFixed(1),
           rx: 2,
-          fill: "#07121e",
+          fill: "var(--node)",
           stroke: color,
           "stroke-width": node.tone === "ok" ? 1 : 1.6,
         })];
         group.push(svg("title", {}, [[node.name, node.model, node.state, node.uplink_note].filter(Boolean).join(" · ")]));
-        group.push(svg("text", { x: x + 10, y: y + 20, fill: "#e7f7fb", "font-size": 13 }, [clipText(node.name, 32)]));
+        group.push(svg("text", { x: x + 10, y: y + 20, fill: "var(--ink)", "font-size": 13 }, [clipText(node.name, 32)]));
         group.push(svg("text", { x: x + item.w - 10, y: y + 20, fill: color, "font-size": 10, "text-anchor": "end" }, [node.state || ""]));
         const model = node.model || (node.kind === "gateway" ? "Gateway" : "");
-        if (model) group.push(svg("text", { x: x + 10, y: y + 36, fill: "#7f9eab", "font-size": 10 }, [clipText(model, 36)]));
+        if (model) group.push(svg("text", { x: x + 10, y: y + 36, fill: "var(--muted)", "font-size": 10 }, [clipText(model, 36)]));
         const stats = [];
         if (typeof node.ports === "number") stats.push(node.ports_up + "/" + node.ports + " up");
         if (typeof node.clients === "number") stats.push(node.clients + (node.clients === 1 ? " client" : " clients"));
-        if (stats.length) group.push(svg("text", { x: x + 10, y: y + 52, fill: "#9ad4e2", "font-size": 11 }, [stats.join(" · ")]));
+        if (stats.length) group.push(svg("text", { x: x + 10, y: y + 52, fill: "var(--ice)", "font-size": 11 }, [stats.join(" · ")]));
         (node.strip || []).forEach((up, index) => {
           group.push(svg("rect", {
             x: (x + 10 + index * 9).toFixed(1),
             y: y + 62,
             width: 6,
             height: 12,
-            fill: up ? "#3ee0f0" : "rgba(80,214,232,0.18)",
+            fill: up ? "var(--cyan)" : "var(--port-dim)",
           }));
         });
         if (node.uplink_note) {
           const maxChars = Math.max(16, Math.floor((item.w - 20) / 5.6));
-          group.push(svg("text", { x: x + 10, y: y + 96, fill: "#4e6c78", "font-size": 10 }, [clipText(node.uplink_note, maxChars)]));
+          group.push(svg("text", { x: x + 10, y: y + 96, fill: "var(--faint)", "font-size": 10 }, [clipText(node.uplink_note, maxChars)]));
         }
         parts.push(svg("g", {}, group));
       });
@@ -900,226 +1055,27 @@
       return board;
     }
 
-    function placementWidth(node) {
-      const name = String(node.name || "");
-      const extra = typeof node.clients === "number"
-        ? node.clients + (node.clients === 1 ? " client" : " clients")
-        : String(node.model || "");
-      return Math.max(132, 20 + name.length * 7.4, extra ? 20 + extra.length * 6.4 : 0);
+    function closeAp() {
+      apDialog.id = "";
+      apDialog.query = "";
+      apDialog.error = "";
+      apDialog.notice = "";
+      apDialog.confirm = false;
+      apDialog.pending = false;
+      apDialog.focus = false;
+      redraw();
     }
 
-    function deviceGlyph(kind, cx, cy, color) {
-      const parts = [svg("circle", { cx, cy, r: 22, fill: "#07121e", stroke: color, "stroke-width": 1.6 })];
-      if (kind === "switch") {
-        parts.push(svg("rect", { x: cx - 11, y: cy - 6, width: 22, height: 13, rx: 1.5, fill: "none", stroke: color, "stroke-width": 1.25 }));
-        for (let i = 0; i < 4; i++) {
-          parts.push(svg("rect", { x: cx - 8 + i * 4.4, y: cy - 2.4, width: 2.5, height: 5.2, fill: color, "fill-opacity": 0.9 }));
-        }
-        return parts;
-      }
-      parts.push(svg("circle", { cx, cy: cy + 6, r: 1.7, fill: color }));
-      [5.2, 8.6, 12].forEach((r) => {
-        const y = cy + 5;
-        parts.push(svg("path", {
-          d: "M " + (cx - r).toFixed(1) + " " + y.toFixed(1) + " A " + r + " " + r + " 0 0 1 " + (cx + r).toFixed(1) + " " + y.toFixed(1),
-          fill: "none",
-          stroke: color,
-          "stroke-width": 1.45,
-          "stroke-linecap": "round",
-        }));
-      });
-      return parts;
-    }
-
-    function placementLabel(wl) {
-      const nodes = wl.nodes || [];
-      const edges = wl.edges || [];
-      const aps = nodes.filter((node) => node.kind === "ap");
-      if (!aps.length) return "No access points";
-      const byId = new Map(nodes.map((node) => [node.id, node.name]));
-      return aps.map((node) => {
-        const edge = edges.find((item) => item.to === node.id);
-        if (!edge) return node.name + ": " + (node.note || "no uplink");
-        return (byId.get(edge.from) || "switch") + " feeds " + node.name;
-      }).join(". ");
-    }
-
-    function placementSvg(wl) {
-      const nodes = wl.nodes || [];
-      const edges = wl.edges || [];
-      if (!(nodes.filter((node) => node.kind === "ap")).length) return el("p", { class: "empty" }, ["No access points reported"]);
-      const byId = new Map(nodes.map((node) => [node.id, node]));
-      const children = new Map(nodes.map((node) => [node.id, []]));
-      const childIds = new Set();
-      edges.forEach((edge) => {
-        if (!byId.has(edge.from) || !byId.has(edge.to) || edge.from === edge.to) return;
-        children.get(edge.from).push(edge.to);
-        childIds.add(edge.to);
-      });
-      children.forEach((kids) => kids.sort((a, b) => String(byId.get(a).name).localeCompare(String(byId.get(b).name))));
-      const roots = nodes.filter((node) => !childIds.has(node.id)).map((node) => node.id);
-      roots.sort((a, b) => {
-        const rank = (id) => (children.get(id).length ? 0 : 1);
-        if (rank(a) !== rank(b)) return rank(a) - rank(b);
-        return String(byId.get(a).name).localeCompare(String(byId.get(b).name));
-      });
-      const widthOf = new Map();
-      const gap = 36;
-      const rowH = 180;
-      const nodeH = 108;
-      function subtree(id) {
-        if (widthOf.has(id)) return widthOf.get(id);
-        const kids = children.get(id) || [];
-        const own = placementWidth(byId.get(id));
-        if (!kids.length) {
-          widthOf.set(id, own);
-          return own;
-        }
-        const inner = kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1);
-        const width = Math.max(own, inner);
-        widthOf.set(id, width);
-        return width;
-      }
-      const pos = new Map();
-      function place(id, left, depth) {
-        const kids = children.get(id) || [];
-        const own = placementWidth(byId.get(id));
-        const sub = subtree(id);
-        const kidsWidth = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
-        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: nodeH });
-        let cursor = left + Math.max(0, (sub - kidsWidth) / 2);
-        kids.forEach((kid) => {
-          place(kid, cursor, depth + 1);
-          cursor += subtree(kid) + gap;
-        });
-      }
-      let left = 0;
-      roots.forEach((id) => {
-        subtree(id);
-        place(id, left, 0);
-        left += subtree(id) + gap;
-      });
-      nodes.forEach((node) => {
-        if (pos.has(node.id)) return;
-        const own = placementWidth(node);
-        pos.set(node.id, { x: left, y: 0, w: own, h: nodeH });
-        left += own + gap;
-      });
-      function shiftTree(id, dx) {
-        const item = pos.get(id);
-        if (!item) return;
-        item.x += dx;
-        (children.get(id) || []).forEach((kid) => shiftTree(kid, dx));
-      }
-      function spanOf(id) {
-        const item = pos.get(id);
-        let min = item.x;
-        let max = item.x + item.w;
-        (children.get(id) || []).forEach((kid) => {
-          const span = spanOf(kid);
-          min = Math.min(min, span.min);
-          max = Math.max(max, span.max);
-        });
-        return { min, max };
-      }
-      const spans = roots.filter((id) => pos.has(id)).map((id) => ({ id, ...spanOf(id) }));
-      if (spans.length > 1) {
-        const natural = spans[spans.length - 1].max - spans[0].min;
-        let depth = 0;
-        pos.forEach((item) => { depth = Math.max(depth, item.y + item.h); });
-        const extra = Math.max(0, depth * 3.6 - natural);
-        const step = extra / (spans.length - 1);
-        spans.forEach((span, index) => shiftTree(span.id, step * index));
-      }
-      let maxX = 0;
-      let maxY = 0;
-      pos.forEach((item) => {
-        maxX = Math.max(maxX, item.x + item.w);
-        maxY = Math.max(maxY, item.y + item.h);
-      });
-      const pad = 22;
-      const parts = [];
-      edges.forEach((edge) => {
-        const parent = pos.get(edge.from);
-        const childBox = pos.get(edge.to);
-        if (!parent || !childBox) return;
-        const x1 = pad + parent.x + parent.w / 2;
-        const y1 = pad + parent.y + parent.h;
-        const x2 = pad + childBox.x + childBox.w / 2;
-        const y2 = pad + childBox.y + 6;
-        const mid = (y1 + y2) / 2;
-        const child = byId.get(edge.to);
-        let color = toneColor("ok");
-        if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
-        else if (edge.down) color = toneColor("warn");
-        parts.push(svg("path", {
-          d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1),
-          fill: "none",
-          stroke: color,
-          "stroke-width": 1.6,
-        }));
-        const bits = [];
-        if (edge.via === "last_uplink") bits.push("last");
-        if (edge.port) bits.push("port " + edge.port);
-        if (typeof edge.speed === "number") bits.push(edge.speed + " Mb/s");
-        if (bits.length) {
-          const text = bits.join(" · ");
-          const width = Math.max(44, text.length * 5.7 + 14);
-          const lx = (x1 + x2) / 2;
-          const ly = mid;
-          parts.push(svg("rect", {
-            x: (lx - width / 2).toFixed(1),
-            y: (ly - 9).toFixed(1),
-            width: width.toFixed(1),
-            height: 16,
-            rx: 8,
-            fill: "#07121e",
-            stroke: "rgba(80,214,232,0.35)",
-          }));
-          parts.push(svg("text", {
-            x: lx.toFixed(1),
-            y: (ly + 3).toFixed(1),
-            fill: "#9ad4e2",
-            "font-size": 10,
-            "text-anchor": "middle",
-          }, [text]));
-        }
-      });
-      nodes.forEach((node) => {
-        const item = pos.get(node.id);
-        if (!item) return;
-        const x = pad + item.x;
-        const y = pad + item.y;
-        const cx = x + item.w / 2;
-        const cy = y + 30;
-        const color = toneColor(node.tone);
-        const maxChars = Math.max(10, Math.floor((item.w - 8) / 7.2));
-        const group = deviceGlyph(node.kind, cx, cy, color);
-        group.push(svg("title", {}, [[node.name, node.model, node.state, node.note].filter(Boolean).join(" · ")]));
-        if (node.tone && node.tone !== "ok") {
-          group.push(svg("circle", { cx: cx + 16, cy: cy + 16, r: 4, fill: color, stroke: "#04070d", "stroke-width": 1.5 }));
-        }
-        group.push(svg("text", { x: cx, y: y + 68, fill: "#e7f7fb", "font-size": 13, "text-anchor": "middle" }, [clipText(node.name, maxChars)]));
-        const sub = typeof node.clients === "number"
-          ? node.clients + (node.clients === 1 ? " client" : " clients")
-          : (node.model || "");
-        if (sub) group.push(svg("text", { x: cx, y: y + 86, fill: "#9ad4e2", "font-size": 11, "text-anchor": "middle" }, [clipText(sub, maxChars)]));
-        parts.push(svg("g", {}, group));
-      });
-      return svg("svg", {
-        viewBox: "0 0 " + Math.max(360, Math.ceil(maxX + pad * 2)) + " " + Math.max(240, Math.ceil(maxY + pad * 2)),
-        class: "topo",
-        role: "img",
-        "aria-label": placementLabel(wl),
-        "font-family": "Segoe UI, Avenir Next, sans-serif",
-      }, parts);
-    }
+    const AP_PHOTO = {
+      U7PG2: "https://cdn.ecomm.ui.com/products/28be41e3-da0e-4aae-98ce-5978cc61726c/8cc6250e-6c3b-4da2-8217-ae6422a5e153.png",
+      UAL6: "https://cdn.ecomm.ui.com/products/259686b4-ae75-411c-90bc-e4040e38ca56/3dac99a9-6352-44f3-ac8b-ade89c707831.png",
+    };
 
     function apPanel(rows) {
       const body = el("div", { class: "rows" });
       if (!rows.length) body.append(el("p", { class: "empty" }, ["No access points reported"]));
       for (const row of rows) {
-        const block = el("div", { class: "ap-block" }, [
+        const block = el("button", { type: "button", class: "ap-block" }, [
           el("div", { class: "meter-top" }, [
             el("span", { class: "nm" }, [row.name]),
             el("span", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
@@ -1129,12 +1085,145 @@
         if (row.channel) block.append(el("p", { class: "meta" }, [row.channel]));
         if (row.clients) block.append(el("p", { class: "meta" }, [row.clients]));
         if (row.uplink) block.append(el("p", { class: "meta" }, [row.uplink]));
+        const photo = AP_PHOTO[String(row.model || "").trim().toUpperCase()];
+        if (photo) {
+          const img = el("img", { class: "ap-photo", alt: "", src: photo });
+          img.addEventListener("error", () => img.remove());
+          block.append(img);
+        }
+        block.addEventListener("click", () => {
+          apDialog.id = row.id || "";
+          apDialog.query = "";
+          apDialog.error = "";
+          apDialog.notice = "";
+          apDialog.confirm = false;
+          apDialog.pending = false;
+          redraw();
+        });
         body.append(block);
       }
       return el("section", { class: "panel column quiet" }, [
         el("div", { class: "panel-head" }, [el("h2", {}, ["Access points"])]),
         body,
       ]);
+    }
+
+    function apFact(label, value) {
+      if (value == null || value === "") return null;
+      return el("div", { class: "row" }, [
+        el("span", { class: "meta" }, [label]),
+        el("span", { class: "nm" }, [String(value)]),
+      ]);
+    }
+
+    function apModal(wl) {
+      if (!apDialog.id) return null;
+      const detail = (wl.details || []).find((item) => item.id === apDialog.id);
+      const back = el("div", { class: "ap-back" });
+      back.addEventListener("click", (event) => {
+        if (event.target === back) closeAp();
+      });
+      const card = el("div", { class: "ap-card", role: "dialog", "aria-modal": "true" });
+      if (!detail) {
+        card.append(el("h2", {}, ["Access point"]));
+        card.append(el("p", { class: "empty" }, ["This access point is not in the snapshot"]));
+        back.append(card);
+        return back;
+      }
+      card.setAttribute("aria-label", detail.name || "Access point");
+      card.append(el("div", { class: "meter-top" }, [
+        el("h2", {}, [detail.name || "Access point"]),
+        el("span", { class: "state " + (detail.tone || "idle") }, [detail.state || ""]),
+      ]));
+      [["Model", detail.model], ["Firmware", detail.firmware], ["IP", detail.ip], ["MAC", detail.mac], ["Uptime", detail.uptime], ["CPU", detail.cpu], ["Memory", detail.memory]].forEach((pair) => {
+        const row = apFact(pair[0], pair[1]);
+        if (row) card.append(row);
+      });
+      (detail.radios || []).forEach((radio) => {
+        card.append(el("h3", {}, [radio.band || "Radio"]));
+        [["Channel", radio.channel], ["Width", radio.width], ["TX power", radio.tx_power], ["Utilization", radio.utilization], ["Clients", radio.clients]].forEach((pair) => {
+          const row = apFact(pair[0], pair[1]);
+          if (row) card.append(row);
+        });
+      });
+      const uplink = apFact("Uplink", detail.uplink);
+      if (uplink) {
+        card.append(el("h3", {}, ["Uplink"]));
+        card.append(uplink);
+      }
+      const clients = detail.clients || [];
+      const total = detail.clients_total || clients.length;
+      const shown = clients.filter((row) => !apDialog.query || [row.hostname, row.signal].filter(Boolean).join(" ").toLowerCase().includes(apDialog.query.toLowerCase()));
+      const head = el("h3", {}, ["Clients"]);
+      card.append(head);
+      if (total > clients.length) card.append(el("p", { class: "host" }, [clients.length + " of " + total]));
+      if (clients.length > 8) {
+        const tools = el("div", { class: "ap-tools" }, [
+          el("input", { type: "search", value: apDialog.query, placeholder: "Filter clients", "aria-label": "Filter clients", "data-ap-filter": "1" }),
+        ]);
+        card.append(tools);
+        tools.querySelector("input").addEventListener("input", (event) => {
+          apDialog.query = event.target.value;
+          apDialog.focus = true;
+          redraw();
+        });
+      }
+      if (!clients.length) card.append(el("p", { class: "empty" }, ["No clients in the snapshot"]));
+      else if (!shown.length) card.append(el("p", { class: "empty" }, ["No matching clients"]));
+      else shown.forEach((row) => {
+        const line = row.hostname ? apFact(row.hostname, row.signal) : apFact("Signal", row.signal);
+        if (line) card.append(line);
+        else if (row.hostname) card.append(el("div", { class: "row" }, [el("span", { class: "nm" }, [row.hostname])]));
+      });
+      card.append(el("h3", {}, ["Restart"]));
+      const error = el("p", { class: "error" }, [apDialog.error || apDialog.notice || ""]);
+      card.append(error);
+      const tools = el("div", { class: "ap-tools" });
+      if (!apDialog.confirm) {
+        const ask = el("button", { type: "button" }, ["Restart"]);
+        ask.disabled = apDialog.pending;
+        ask.addEventListener("click", () => {
+          apDialog.confirm = true;
+          apDialog.error = "";
+          apDialog.notice = "";
+          redraw();
+        });
+        tools.append(ask);
+      } else {
+        tools.append(el("span", { class: "meta" }, ["Restart this access point?"]));
+        const go = el("button", { type: "button" }, ["Restart"]);
+        go.disabled = apDialog.pending;
+        go.addEventListener("click", async () => {
+          apDialog.pending = true;
+          apDialog.error = "";
+          redraw();
+          try {
+            const response = await fetch("/api/wireless/ap/" + encodeURIComponent(apDialog.id), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ confirm: true }),
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || "Could not restart");
+            apDialog.notice = "Restart sent";
+            apDialog.confirm = false;
+          } catch (err) {
+            apDialog.error = err.message || "Could not restart";
+          } finally {
+            apDialog.pending = false;
+            redraw();
+          }
+        });
+        const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+        cancel.addEventListener("click", () => {
+          apDialog.confirm = false;
+          redraw();
+        });
+        tools.append(go, cancel);
+      }
+      card.append(tools);
+      back.append(card);
+      return back;
     }
 
     function clientList(wl) {
@@ -1175,19 +1264,19 @@
 
     function experienceChart(columns) {
       const keys = ["excellent", "good", "fair", "poor"];
-      const colors = { excellent: "#3ee0f0", good: "#9ad4e2", fair: "#ff9a3c", poor: "#ff5a4a" };
+      const colors = { excellent: "var(--cyan)", good: "var(--ice)", fair: "var(--warn)", poor: "var(--bad)" };
       const names = { excellent: "Excellent", good: "Good", fair: "Fair", poor: "Poor" };
       const w = 640;
-      const h = 220;
-      const padX = 18;
-      const padY = 16;
+      const h = 96;
+      const padX = 8;
+      const padY = 2;
       const capacity = 30;
       const slot = (w - padX * 2) / capacity;
       const barW = Math.max(3, slot * 0.72);
       const base = h - padY;
       const plotH = h - padY * 2;
       const peak = Math.max(1, ...columns.map((col) => keys.reduce((sum, key) => sum + col[key], 0)));
-      const parts = [svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "rgba(80,214,232,0.22)", "stroke-width": 1 })];
+      const parts = [svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1 })];
       columns.forEach((col, index) => {
         let y = base;
         const x = padX + index * slot + (slot - barW) / 2;
@@ -1208,17 +1297,10 @@
       return svg("svg", {
         viewBox: "0 0 " + w + " " + h,
         class: "spark experience-plot",
+        preserveAspectRatio: "none",
         role: "img",
-        "aria-label": "Wi-Fi experience, " + keys.map((key) => names[key] + " " + latest[key]).join(", "),
+        "aria-label": "Network experience, " + keys.map((key) => names[key] + " " + latest[key]).join(", "),
       }, parts);
-    }
-
-    function throughputCaption(chart) {
-      if (!chart) return "";
-      const rates = (chart.in || []).concat(chart.out || []).some((value) => typeof value === "number");
-      if (!rates) return "";
-      const who = chart.name ? chart.name + " · " : "";
-      return who + "In " + (chart.in_text || "–") + " · Out " + (chart.out_text || "–");
     }
 
     function experiencePanel(wl) {
@@ -1228,7 +1310,7 @@
       const any = columns.some((col) => col.excellent + col.good + col.fair + col.poor > 0);
       const panel = el("section", { class: "panel experience" }, [
         el("div", { class: "panel-head" }, [
-          el("h2", {}, ["Wi-Fi experience"]),
+          el("h2", {}, ["Network experience"]),
           el("p", { class: "host" }, [
             scored ? scored + (scored === 1 ? " client with a signal" : " clients with a signal") : "No signal reported",
           ]),
@@ -1240,11 +1322,9 @@
         [["excellent", "Excellent"], ["good", "Good"], ["fair", "Fair"], ["poor", "Poor"]].forEach((item) => {
           key.append(el("span", { class: item[0] }, [el("b", {}, [String(latest[item[0]])]), item[1]]));
         });
+        key.append(el("span", { class: "samples" }, [columns.length + (columns.length === 1 ? " sample" : " samples")]));
         panel.append(key);
-        panel.append(el("p", { class: "host" }, [columns.length + (columns.length === 1 ? " sample" : " samples")]));
       }
-      const caption = throughputCaption(wl.throughput);
-      if (caption) panel.append(el("p", { class: "host" }, [caption]));
       return panel;
     }
 
@@ -1261,21 +1341,14 @@
       heroes.append(figure("Access points", total ? String(online) + "/" + String(total) : "0", total ? tone : "idle", "online"));
       heroes.append(figure("Status", wl.status || "–", total ? tone : "idle", wl.status_unit || ""));
       board.append(heroes);
-      const row = el("div", { class: "wireless-row" });
-      row.append(el("section", { class: "panel topology wireless-map" }, [
-        el("div", { class: "panel-head" }, [
-          el("h2", {}, ["Topology"]),
-          el("p", { class: "host" }, ["Access points on the uplink the controller reported"]),
-        ]),
-        placementSvg(wl),
-      ]));
-      row.append(experiencePanel(wl));
-      board.append(row);
+      board.append(experiencePanel(wl));
       const sections = el("div", { class: "sections wireless-lists" });
       sections.append(apPanel(wl.rows || []));
       const list = clientList(wl);
       if (list) sections.append(list);
       board.append(sections);
+      const modal = apModal(wl);
+      if (modal) board.append(modal);
       return board;
     }
 
@@ -1774,10 +1847,10 @@
     }
 
     function bayPaint(tone) {
-      if (tone === "ok") return { fill: "#0c1c14", stroke: "#3dff8a", glow: "bay-ok", ink: "#d8ffe8", num: "#3dff8a" };
-      if (tone === "warn") return { fill: "#1c1408", stroke: "#ff9a3c", glow: "bay-warn", ink: "#ffe3c4", num: "#ff9a3c" };
-      if (tone === "bad") return { fill: "#1c0c0a", stroke: "#ff5a4a", glow: "bay-bad", ink: "#ffd0ca", num: "#ff5a4a" };
-      return { fill: "#05080e", stroke: "#152028", glow: "", ink: "#3d5160", num: "#3d5160" };
+      if (tone === "ok") return { fill: "var(--bay-ok)", stroke: "var(--good)", glow: "bay-ok", ink: "var(--good-ink)", num: "var(--good-num)" };
+      if (tone === "warn") return { fill: "var(--bay-warn)", stroke: "var(--warn)", glow: "bay-warn", ink: "var(--warn-ink)", num: "var(--warn)" };
+      if (tone === "bad") return { fill: "var(--bay-bad)", stroke: "var(--bad)", glow: "bay-bad", ink: "var(--bad-ink)", num: "var(--bad)" };
+      return { fill: "var(--bay-empty)", stroke: "var(--bay-empty-edge)", glow: "", ink: "var(--bay-empty-ink)", num: "var(--bay-empty-ink)" };
     }
 
     function bayLines(bay) {
@@ -1845,7 +1918,7 @@
       }));
       nodes.push(svg("rect", {
         x: x + 2.2, y: y + 5, width: w - 4.4, height: h - 7.6,
-        fill: up ? "#082116" : "#020408",
+        fill: up ? "var(--cavity-up)" : "var(--cavity-down)",
       }));
       const pins = 6;
       const span = w - 7;
@@ -1871,7 +1944,7 @@
       }));
       nodes.push(svg("rect", {
         x: x + 2.6, y: y + 2.3, width: w - 5.2, height: h - 4.6,
-        fill: up ? "#082116" : "#020408",
+        fill: up ? "var(--cavity-up)" : "var(--cavity-down)",
       }));
       nodes.push(svg("rect", { x: x + 2.6, y: y + 2.3, width: 1.3, height: h - 4.6, fill: ink }));
       nodes.push(svg("rect", { x: x + w - 3.9, y: y + 2.3, width: 1.3, height: h - 4.6, fill: ink }));
@@ -1940,20 +2013,20 @@
         svg("feDropShadow", { dx: "0", dy: "0", stdDeviation: "2.4", "flood-color": color, "flood-opacity": "0.9" }),
       ]);
       const nodes = [
-        svg("defs", {}, [glow("bay-ok", "#3dff8a"), glow("bay-warn", "#ff9a3c"), glow("bay-bad", "#ff5a4a")]),
-        svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 6, fill: "#061018", stroke: "rgba(80,214,232,0.32)" }),
+        svg("defs", {}, [glow("bay-ok", "var(--good)"), glow("bay-warn", "var(--warn)"), glow("bay-bad", "var(--bad)")]),
+        svg("rect", { x: 1, y: 1, width: w - 2, height: h - 2, rx: 6, fill: "var(--chassis)", stroke: "var(--line)" }),
       ];
       const screenX = left;
-      nodes.push(svg("rect", { x: screenX, y: topY, width: screenW, height: rowH, rx: 3, fill: "#04080e", stroke: "rgba(80,214,232,0.22)" }));
-      nodes.push(svg("rect", { x: screenX + 8, y: topY + 7, width: screenW - 16, height: 20, rx: 2, fill: "#071820", stroke: "#16424c" }));
-      nodes.push(svg("rect", { x: screenX + 12, y: topY + 15, width: 12, height: 2, fill: "#3ee0f0", "fill-opacity": "0.8" }));
-      nodes.push(svg("circle", { cx: screenX + screenW - 14, cy: topY + 16, r: 1.6, fill: "#3ee0f0", "fill-opacity": "0.7" }));
+      nodes.push(svg("rect", { x: screenX, y: topY, width: screenW, height: rowH, rx: 3, fill: "var(--screen)", stroke: "var(--axis)" }));
+      nodes.push(svg("rect", { x: screenX + 8, y: topY + 7, width: screenW - 16, height: 20, rx: 2, fill: "var(--glass)", stroke: "var(--glass-edge)" }));
+      nodes.push(svg("rect", { x: screenX + 12, y: topY + 15, width: 12, height: 2, fill: "var(--cyan)", "fill-opacity": "0.8" }));
+      nodes.push(svg("circle", { cx: screenX + screenW - 14, cy: topY + 16, r: 1.6, fill: "var(--cyan)", "fill-opacity": "0.7" }));
       for (let index = 0; index < 3; index++) {
         const x = left + screenW + gap + index * (topBayW + gap);
         drawBay(nodes, index + 1, x, topY, topBayW, rowH, bays.get(index + 1));
       }
       const portsX = left + screenW + gap + 3 * topBayW + 3 * gap;
-      nodes.push(svg("rect", { x: portsX, y: topY, width: portsW, height: rowH, rx: 3, fill: "#071018", stroke: "rgba(80,214,232,0.22)" }));
+      nodes.push(svg("rect", { x: portsX, y: topY, width: portsW, height: rowH, rx: 3, fill: "var(--dock)", stroke: "var(--axis)" }));
       const rjX = portsX + 14;
       const rjY = topY + 3;
       const rjW = 20;
@@ -2122,6 +2195,7 @@
       adminReady = false;
       const draw = PAGES[location.pathname] || renderSecurity;
       page.replaceChildren(draw(data));
+      restoreApFilter();
       tickClock();
     }
 
@@ -2136,6 +2210,32 @@
       }
     }
 
+    function themeNow() {
+      return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    }
+
+    function markTheme(theme) {
+      document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+        const on = button.getAttribute("data-theme-choice") === theme;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+
+    document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const theme = button.getAttribute("data-theme-choice") === "light" ? "light" : "dark";
+        if (theme === "light") document.documentElement.setAttribute("data-theme", "light");
+        else document.documentElement.removeAttribute("data-theme");
+        try { localStorage.setItem("hearth.theme", theme); } catch (err) {}
+        markTheme(theme);
+      });
+    });
+    markTheme(themeNow());
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && apDialog.id) closeAp();
+    });
     markNav();
     setInterval(tickClock, 1000);
     tickClock();
