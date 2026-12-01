@@ -1345,9 +1345,10 @@
           }));
         }
         const bits = [];
-        if (edge.via === "last_uplink") bits.push("last");
-        if (edge.port) bits.push("port " + edge.port);
-        if (typeof edge.speed === "number") bits.push(edge.speed >= 1000 ? edge.speed / 1000 + " Gb/s" : edge.speed + " Mb/s");
+        if (edge.text != null) bits.push(edge.text);
+        if (edge.text == null && edge.via === "last_uplink") bits.push("last");
+        if (edge.text == null && edge.port) bits.push("port " + edge.port);
+        if (edge.text == null && typeof edge.speed === "number") bits.push(edge.speed >= 1000 ? edge.speed / 1000 + " Gb/s" : edge.speed + " Mb/s");
         const lx = (x1 + x2) / 2;
         if (lag > 1) {
           const label = "LAG ×" + lag;
@@ -1405,6 +1406,32 @@
           group.push(svg("text", { x: x + 10, y: y + 96, fill: "var(--faint)", "font-size": 10 }, [clipText(node.uplink_note, maxChars)]));
         }
         parts.push(svg("g", {}, group));
+      });
+      const perTarget = new Map();
+      (sw.links || []).forEach((link) => {
+        const from = pos.get(link.from);
+        const to = pos.get(link.to);
+        if (!from || !to) return;
+        const dash = { fill: "none", stroke: "var(--ice)", "stroke-width": 1.4, "stroke-dasharray": "5 4" };
+        if (link.ha) {
+          const left = from.x < to.x ? from : to;
+          const right = left === from ? to : from;
+          const y = pad + left.y + left.h / 2;
+          const xa = pad + left.x + left.w;
+          const xb = pad + right.x;
+          parts.push(svg("path", Object.assign({ d: "M " + xa.toFixed(1) + " " + y.toFixed(1) + " L " + xb.toFixed(1) + " " + y.toFixed(1) }, dash, { stroke: "var(--cyan)" })));
+          parts.push(svg("text", { x: ((xa + xb) / 2).toFixed(1), y: (y - 6).toFixed(1), fill: "var(--cyan)", "font-size": 10, "font-weight": 600, "letter-spacing": "0.1em", "text-anchor": "middle" }, [link.text]));
+          return;
+        }
+        const x1 = pad + from.x + from.w / 2 + 22;
+        const y1 = pad + from.y + from.h;
+        const k = perTarget.get(link.to) || 0;
+        perTarget.set(link.to, k + 1);
+        const x2 = pad + to.x + to.w / 2 + 40 + k * 90;
+        const y2 = pad + to.y;
+        const mid = (y1 + y2) / 2;
+        parts.push(svg("path", Object.assign({ d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1) }, dash)));
+        parts.push(svg("text", { x: (x1 + (x2 - x1) * 0.22 + 4).toFixed(1), y: (y1 + (y2 - y1) * 0.2).toFixed(1), fill: "var(--muted)", "font-size": 10, "text-anchor": "start", stroke: "var(--node)", "stroke-width": 4, "paint-order": "stroke" }, [link.text]));
       });
       const zoom = 1.45;
       return svg("svg", {
@@ -1465,21 +1492,49 @@
     }
 
     function withFirewall(sw, fw) {
-      // A switch whose uplink the controller cannot name is plugged into the firewall.
-      const orphans = (sw.nodes || []).filter((n) => n.kind === "switch" && /upstream not listed/.test(n.uplink_note || ""));
-      if (!orphans.length || !fw || !fw.configured) return sw;
-      const nodes = Array.isArray(fw.nodes) ? fw.nodes : [];
-      const active = nodes.find((n) => String(n.role || "").toLowerCase() === "master") || nodes[0] || {};
-      const name = active.name || fw.host || "OPNsense";
-      const gw = { id: "opnsense", kind: "gateway", name, model: nodes.length > 1 ? "OPNsense · HA pair" : "OPNsense firewall", state: fw.ok ? (active.role || "Online") : "Down", tone: fw.ok ? "ok" : "bad", clients: null, ports: null, strip: [], uplink_note: "" };
+      if (!fw || !fw.configured || !Array.isArray(fw.nodes) || !fw.nodes.length) return sw;
+      const squash = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const attach = sw.attachments || [];
+      const speedOf = (n) => Number((/(\d+)\s*Mb\/s/.exec(n.uplink_note || "") || [])[1]) || undefined;
+      const gbs = (m) => (m ? (m >= 1000 ? m / 1000 + " Gb/s" : m + " Mb/s") : "");
+      const fws = fw.nodes.map((n, i) => ({
+        src: n,
+        id: "fw:" + i,
+        kind: "gateway",
+        name: n.name || n.address || "OPNsense",
+        model: "OPNsense" + (n.role ? " · " + n.role : ""),
+        state: n.ok ? "Online" : "Down",
+        tone: n.ok ? "ok" : "bad",
+        clients: null, ports: null, strip: [], uplink_note: "",
+        master: String(n.role || "").toLowerCase() === "master",
+      }));
+      const primary = fws.find((f) => f.master) || fws[0];
       const edges = (sw.edges || []).slice();
-      const ids = new Set(orphans.map((n) => n.id));
-      orphans.forEach((n) => {
-        const mbps = Number((/(\d+)\s*Mb\/s/.exec(n.uplink_note) || [])[1]);
-        edges.push({ from: "opnsense", to: n.id, speed: mbps || undefined });
+      const links = [];
+      const orphans = (sw.nodes || []).filter((n) => n.kind === "switch" && /upstream not listed/.test(n.uplink_note || ""));
+      const orphanIds = new Set(orphans.map((n) => n.id));
+      orphans.forEach((n) => edges.push({ from: primary.id, to: n.id, speed: speedOf(n), text: gbs(speedOf(n)) }));
+      // wired clients named like the firewall, or at its HA address, show which switch ports it uses
+      fws.forEach((f) => {
+        const short = squash(String(f.name).split(".")[0]);
+        const addr = f.src.address || "";
+        const byTarget = new Map();
+        attach.forEach((a) => {
+          if ((short && squash(a.name).startsWith(short)) || (addr && a.ip === addr)) {
+            if (!byTarget.has(a.sw)) byTarget.set(a.sw, []);
+            byTarget.get(a.sw).push(a.port);
+          }
+        });
+        byTarget.forEach((ports, sw_id) => {
+          const tree = edges.find((e) => e.from === f.id && e.to === sw_id);
+          const label = "port" + (ports.length > 1 ? "s " : " ") + ports.join(", ");
+          if (tree) tree.text = [tree.text, "also " + label].filter(Boolean).join(" · ");
+          else links.push({ from: f.id, to: sw_id, text: label });
+        });
       });
-      const fixed = (sw.nodes || []).map((n) => (ids.has(n.id) ? Object.assign({}, n, { uplink_note: n.uplink_note.replace(/ · upstream not listed/, "").replace(/( · \d+ Mb\/s)?$/, "$1 → " + name) }) : n));
-      return Object.assign({}, sw, { nodes: [gw].concat(fixed), edges });
+      if (fws.length > 1) links.push({ from: primary.id, to: fws.find((f) => f !== primary).id, ha: true, text: "HA" });
+      const fixed = (sw.nodes || []).map((n) => (orphanIds.has(n.id) ? Object.assign({}, n, { uplink_note: n.uplink_note.replace(/ · upstream not listed/, "").replace(/( · \d+ Mb\/s)?$/, "$1 → " + primary.name) }) : n));
+      return Object.assign({}, sw, { nodes: fws.concat(fixed), edges, links });
     }
 
     function renderSwitching(data) {

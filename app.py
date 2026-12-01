@@ -1398,6 +1398,12 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
         tone, label = "warn", "No data"
 
     graph = switching_graph([item for item in devices if isinstance(item, dict)])
+    # wired clients and the switch port they sit on, so the page can place firewalls by name or address
+    graph["attachments"] = [
+        {"name": str(c.get("name") or c.get("hostname") or ""), "ip": str(c.get("ip") or ""), "sw": norm_mac(c.get("sw_mac")), "port": port_text(c.get("sw_port"))}
+        for c in clients
+        if isinstance(c, dict) and norm_mac(c.get("sw_mac")) and port_text(c.get("sw_port"))
+    ]
     access_points = []
     for item in devices:
         if not isinstance(item, dict) or device_kind(item) != "ap":
