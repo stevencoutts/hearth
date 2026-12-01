@@ -39,7 +39,7 @@ WIFI_HISTORY: list[dict] = []
 # One Wi-Fi experience sample per fresh poll. Counts only, never a padded curve.
 EXPERIENCE_HISTORY: list[dict] = []
 TIMEOUT = 6
-SHELL_PATHS = {"/", "/index.html", "/overview", "/security", "/switching", "/wireless", "/dns", "/storage", "/admin"}
+SHELL_PATHS = {"/", "/index.html", "/overview", "/security", "/switching", "/wireless", "/dns", "/storage", "/crowdsec", "/admin"}
 APPS = {
     "unifi": {
         "label": "UniFi",
@@ -67,6 +67,10 @@ APPS = {
     "pihole": {
         "label": "Pi-hole",
         "env": {"url": "PIHOLE_URL", "password": "PIHOLE_PASSWORD", "api_key": "PIHOLE_API_KEY"},
+    },
+    "crowdsec": {
+        "label": "CrowdSec",
+        "env": {"url": "CROWDSEC_URL", "api_key": "CROWDSEC_API_KEY", "user": "CROWDSEC_MACHINE_ID", "password": "CROWDSEC_MACHINE_PASSWORD"},
     },
 }
 
@@ -4336,8 +4340,8 @@ def summarize(sources: dict) -> dict:
     for key, item in sources.items():
         if not isinstance(item, dict) or not item.get("configured"):
             continue
-        # A down Pi-hole stays on its DNS card. It does not move the header.
-        if key == "pihole" and (item.get("tone") == "bad" or not item.get("ok")):
+        # A down Pi-hole or CrowdSec stays on its own page. It does not move the header.
+        if key in ("pihole", "crowdsec") and (item.get("tone") == "bad" or not item.get("ok")):
             continue
         configured.append(item)
     if not configured:
@@ -4414,7 +4418,7 @@ def admin_payload() -> dict:
     }
 
 
-PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas", "pihole")
+PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas", "pihole", "crowdsec")
 HISTORY_BUCKETS = {
     "firewall": HISTORY,
     "switching": SWITCH_HISTORY,
@@ -4467,6 +4471,7 @@ def empty_sources() -> dict:
         "dns": idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET."),
         "unas": idle_card("Storage", "UNAS Pro", "% used", "Set UNAS_URL and UNAS_API_KEY, or UNAS_USER and UNAS_PASSWORD."),
         "pihole": idle_card("DNS", "Pi-hole", "queries", "Set PIHOLE_URL and PIHOLE_PASSWORD or PIHOLE_API_KEY."),
+        "crowdsec": idle_card("Intrusion", "CrowdSec", "local bans", CROWDSEC_HINT),
     }
 
 
@@ -4478,6 +4483,7 @@ def database_error() -> dict:
         "dns": down_card("DNS & DHCP", "Dnsmasq", "leases", "", hint),
         "unas": down_card("Storage", "UNAS Pro", "% used", "", hint),
         "pihole": down_card("DNS", "Pi-hole", "queries", "", hint),
+        "crowdsec": down_card("Intrusion", "CrowdSec", "local bans", "", hint),
     }
     return {"updated": None, "summary": {"label": hint, "tone": "bad"}, "sources": sources}
 
@@ -4582,17 +4588,222 @@ def store_round(sources: dict, updated: datetime) -> None:
             save_histories(conn)
 
 
+class CrowdsecError(ValueError):
+    pass
+
+
+CROWDSEC_LOCAL = {"crowdsec", "cscli"}
+CROWDSEC_HINT = "Set CROWDSEC_URL and CROWDSEC_API_KEY (a bouncer key). Add CROWDSEC_MACHINE_ID and CROWDSEC_MACHINE_PASSWORD to read alerts per server."
+
+
+def crowdsec_call(method: str, url: str, body: dict | None = None, headers: dict | None = None):
+    try:
+        return Client(headers).call(method, url, body)
+    except Exception as exc:
+        raise CrowdsecError(tidy_error(exc)) from exc
+
+
+def crowdsec_decisions(url: str, key: str) -> list:
+    code, raw = crowdsec_call("GET", url + "/v1/decisions", headers={"X-Api-Key": key})
+    if code in (401, 403):
+        raise CrowdsecError("CrowdSec refused the bouncer key")
+    if code != 200:
+        raise CrowdsecError(http_hint(code) if code else "No response")
+    body = json_body(raw)
+    return [item for item in body if isinstance(item, dict)] if isinstance(body, list) else []
+
+
+def crowdsec_alerts(url: str, machine: str, password: str) -> list:
+    code, raw = crowdsec_call("POST", url + "/v1/watchers/login", {"machine_id": machine, "password": password})
+    if code in (401, 403):
+        raise CrowdsecError("CrowdSec refused the machine login")
+    if code != 200:
+        raise CrowdsecError(http_hint(code) if code else "No response")
+    token = (json_body(raw) or {}).get("token") if isinstance(json_body(raw), dict) else ""
+    if not token:
+        raise CrowdsecError("No token from CrowdSec")
+    code, raw = crowdsec_call(
+        "GET",
+        url + "/v1/alerts?" + urlencode({"since": "24h", "limit": 200}),
+        headers={"Authorization": "Bearer " + str(token)},
+    )
+    if code != 200:
+        raise CrowdsecError(http_hint(code) if code else "No response")
+    body = json_body(raw)
+    return [item for item in body if isinstance(item, dict)] if isinstance(body, list) else []
+
+
+def crowdsec_time(value) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def crowdsec_top(counter: dict, limit: int) -> list[dict]:
+    ranked = sorted(counter.items(), key=lambda pair: (-pair[1], pair[0]))
+    return [{"name": name, "count": count} for name, count in ranked[:limit]]
+
+
+def present_crowdsec(decisions, alerts, notes: list[str], host: str, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    origins: dict[str, int] = {}
+    local_rows = []
+    local = community = 0
+    if decisions is not None:
+        for item in sorted(decisions, key=lambda d: d.get("id") if isinstance(d.get("id"), int) else 0, reverse=True):
+            if item.get("simulated"):
+                continue
+            origin = str(item.get("origin") or "unknown")
+            family = origin.split(":")[0]
+            origins[family] = origins.get(family, 0) + 1
+            if origin in CROWDSEC_LOCAL:
+                local += 1
+                if len(local_rows) < 30:
+                    local_rows.append(
+                        {
+                            "value": str(item.get("value") or ""),
+                            "scope": str(item.get("scope") or ""),
+                            "type": str(item.get("type") or "ban"),
+                            "origin": origin,
+                            "scenario": str(item.get("scenario") or ""),
+                            "duration": str(item.get("duration") or ""),
+                        }
+                    )
+            else:
+                community += 1
+
+    alert_rows = []
+    machines: dict[str, dict] = {}
+    scenarios: dict[str, int] = {}
+    countries: dict[str, int] = {}
+    timeline = [0] * 24
+    if alerts is not None:
+        stamped = []
+        for item in alerts:
+            if item.get("simulated"):
+                continue
+            when = crowdsec_time(item.get("created_at") or item.get("start_at"))
+            stamped.append((when, item))
+        stamped.sort(key=lambda pair: pair[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        for when, item in stamped:
+            source = item.get("source") if isinstance(item.get("source"), dict) else {}
+            machine = str(item.get("machine_id") or "unknown")
+            scenario = str(item.get("scenario") or "")
+            country = str(source.get("cn") or "")
+            slot = machines.setdefault(machine, {"name": machine, "alerts": 0, "last": ""})
+            slot["alerts"] += 1
+            if not slot["last"] and when:
+                slot["last"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if scenario:
+                scenarios[scenario] = scenarios.get(scenario, 0) + 1
+            if country:
+                countries[country] = countries.get(country, 0) + 1
+            if when:
+                age = int((now - when).total_seconds() // 3600)
+                if 0 <= age < 24:
+                    timeline[23 - age] += 1
+            decision_list = item.get("decisions") if isinstance(item.get("decisions"), list) else []
+            first = decision_list[0] if decision_list and isinstance(decision_list[0], dict) else {}
+            if len(alert_rows) < 40:
+                alert_rows.append(
+                    {
+                        "time": when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if when else "",
+                        "machine": machine,
+                        "scenario": scenario,
+                        "ip": str(source.get("ip") or source.get("value") or ""),
+                        "country": country,
+                        "as": str(source.get("as_name") or ""),
+                        "events": item.get("events_count") if isinstance(item.get("events_count"), int) else None,
+                        "action": str(first.get("type") or ""),
+                    }
+                )
+
+    total_alerts = sum(slot["alerts"] for slot in machines.values())
+    stats = []
+    if decisions is not None:
+        stats.append({"label": "Local bans", "value": str(local)})
+        stats.append({"label": "Community", "value": str(community)})
+    if alerts is not None:
+        stats.append({"label": "Alerts 24h", "value": str(total_alerts)})
+        stats.append({"label": "Servers", "value": str(len(machines))})
+    presented = card(
+        kicker="Intrusion",
+        product="CrowdSec",
+        unit="local bans" if decisions is not None else "alerts · 24h",
+        configured=True,
+        ok=True,
+        tone="ok",
+        status_label="Active",
+        headline=str(local) if decisions is not None else str(total_alerts),
+        host=host,
+        warning=" ".join(notes),
+        stats=stats,
+    )
+    presented["decisions"] = local_rows
+    presented["decisions_known"] = decisions is not None
+    presented["alerts_known"] = alerts is not None
+    presented["counts"] = {"local": local, "community": community, "alerts": total_alerts, "machines": len(machines)}
+    presented["origins"] = crowdsec_top(origins, 6)
+    presented["alerts"] = alert_rows
+    presented["machines"] = sorted(machines.values(), key=lambda m: (-m["alerts"], m["name"]))
+    presented["scenarios"] = crowdsec_top(scenarios, 8)
+    presented["countries"] = crowdsec_top(countries, 6)
+    presented["timeline"] = timeline
+    return presented
+
+
+def collect_crowdsec() -> dict:
+    url = base_url(field("crowdsec", "url", "CROWDSEC_URL"))
+    key = field("crowdsec", "api_key", "CROWDSEC_API_KEY")
+    machine = field("crowdsec", "user", "CROWDSEC_MACHINE_ID")
+    password = field("crowdsec", "password", "CROWDSEC_MACHINE_PASSWORD")
+    if not url or not (key or (machine and password)):
+        return idle_card("Intrusion", "CrowdSec", "local bans", CROWDSEC_HINT)
+    host = host_of(url)
+    decisions = None
+    alerts = None
+    errors: list[str] = []
+    if key:
+        try:
+            decisions = crowdsec_decisions(url, key)
+        except CrowdsecError as exc:
+            errors.append("Decisions: " + str(exc))
+        except Exception as exc:  # noqa: BLE001
+            errors.append("Decisions: " + tidy_error(exc))
+    if machine and password:
+        try:
+            alerts = crowdsec_alerts(url, machine, password)
+        except CrowdsecError as exc:
+            errors.append("Alerts: " + str(exc))
+        except Exception as exc:  # noqa: BLE001
+            errors.append("Alerts: " + tidy_error(exc))
+    if decisions is None and alerts is None:
+        return down_card("Intrusion", "CrowdSec", "local bans", host, " · ".join(errors) or "No answer")
+    presented = present_crowdsec(decisions, alerts, errors, host)
+    if errors:
+        presented["tone"] = "warn"
+        presented["status_label"] = "Partial"
+    elif decisions is not None and alerts is None:
+        presented["hint"] = "Add a machine ID and password to read alerts per server."
+    return presented
+
+
 def poll_devices() -> dict:
     """Talk to the consoles. Only the poller calls this."""
     global SNAPSHOT
     with CONFIG_LOCK:
         SNAPSHOT = load_store()
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         futures = {
             "unifi": pool.submit(collect_unifi),
             "opnsense": pool.submit(collect_opnsense),
             "unas": pool.submit(collect_unas),
             "pihole": pool.submit(collect_pihole),
+            "crowdsec": pool.submit(collect_crowdsec),
         }
         sources = {name: future.result() for name, future in futures.items()}
     dns = sources["opnsense"].pop("dns", None)
@@ -4840,6 +5051,31 @@ def serve() -> None:
 
 
 def self_test() -> None:
+    cs_now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    cs = present_crowdsec(
+        [
+            {"id": 3, "origin": "crowdsec", "scope": "Ip", "value": "203.0.113.9", "type": "ban", "scenario": "crowdsecurity/ssh-bf", "duration": "3h"},
+            {"id": 2, "origin": "CAPI", "scope": "Ip", "value": "198.51.100.1", "type": "ban"},
+            {"id": 1, "origin": "lists:firehol", "scope": "Ip", "value": "198.51.100.2", "type": "ban"},
+            {"id": 4, "origin": "crowdsec", "value": "x", "simulated": True},
+        ],
+        [
+            {"machine_id": "osiris", "scenario": "crowdsecurity/ssh-bf", "created_at": "2026-12-01T11:30:00Z", "source": {"ip": "203.0.113.9", "cn": "DE"}, "events_count": 6, "decisions": [{"type": "ban"}]},
+            {"machine_id": "hetzner", "scenario": "crowdsecurity/http-probing", "created_at": "2026-12-01T09:10:00Z", "source": {"ip": "203.0.113.20", "cn": "DE"}},
+        ],
+        [],
+        "csec.lan",
+        cs_now,
+    )
+    assert cs["counts"] == {"local": 1, "community": 2, "alerts": 2, "machines": 2}
+    assert cs["decisions"][0]["value"] == "203.0.113.9" and len(cs["decisions"]) == 1
+    assert [m["name"] for m in cs["machines"]] == ["hetzner", "osiris"]
+    assert {o["name"]: o["count"] for o in cs["origins"]} == {"crowdsec": 1, "CAPI": 1, "lists": 1}
+    assert cs["timeline"][23] == 1 and cs["timeline"][21] == 1 and sum(cs["timeline"]) == 2
+    assert cs["countries"] == [{"name": "DE", "count": 2}]
+    assert cs["alerts"][0]["machine"] == "osiris"
+    assert present_crowdsec(None, [], [], "csec.lan", cs_now)["headline"] == "0"
+    assert summarize({"opnsense": {"configured": True, "ok": True, "tone": "ok"}, "crowdsec": {"configured": True, "ok": False, "tone": "bad"}})["label"] == "All quiet"
     assert human_bytes(23991544709120).endswith("TB")
     assert human_uptime(90061) == "1d 1h"
     assert human_uptime("4 days, 04:00:45") == "4d 4h"

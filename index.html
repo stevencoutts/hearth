@@ -279,6 +279,96 @@
     .ov-dash { margin: 6px 0 0; color: var(--faint); letter-spacing: 0.06em; }
     .ov-chassis { width: 100%; max-width: 260px; margin-top: 8px; }
     .ov-chassis svg { width: 100%; height: auto; display: block; }
+    .cs-bars { width: 100%; height: 72px; display: block; }
+    .cs-bars rect { fill: var(--port-idle); }
+    .cs-bars rect.on { fill: var(--cyan); filter: drop-shadow(0 0 3px rgba(62, 224, 240, 0.55)); }
+    .cs-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+    .sections.cs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    a.ov { overflow: hidden; position: relative; }
+    a.ov::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+    a.ov:hover::after { opacity: 0.8; }
+    .ov-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--hair); }
+    .ov-head h2 { flex: 1; margin: 0; border: 0; padding-bottom: 7px; }
+    .ov-live { display: flex; align-items: center; gap: 8px; height: 22px; margin-top: -3px; min-width: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+    .ov-live b { color: var(--ink); font-weight: 560; }
+    .ov-spark { width: 96px; height: 22px; display: block; color: var(--cyan); flex: none; }
+    .ov-spark .line { fill: none; stroke: currentColor; stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+    .ov-spark .l1 { stroke: var(--ice); opacity: 0.65; }
+    .ov-spark .fill { fill: currentColor; fill-opacity: 0.12; stroke: none; }
+    .ov-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--idle); }
+    .ov-dot.ok { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); animation: ov-pulse 2.6s ease-in-out infinite; }
+    .ov-dot.warn { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+    .ov-dot.bad { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+    @keyframes ov-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .ov-dot.ok { animation: none; } }
+    .ov-fw { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 4px 18px; align-items: center; }
+    .ov-id { min-width: 0; }
+    .ov-id .hint { margin-top: 4px; }
+    .ov-sub { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-top: 3px; }
+    .ov-sub .ov-role { margin: 0; font-size: 12px; flex: none; }
+    .ov-ver { color: var(--faint); font-size: 10px; letter-spacing: 0.04em; font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .ov-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+    .ov-chip { padding: 1px 6px; border: 1px solid var(--hair); background: var(--wash); color: var(--muted); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+    .ov-chip b { color: var(--ink); font-weight: 560; letter-spacing: 0.02em; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-meters { display: grid; gap: 5px; min-width: 0; }
+    .ov-meter { display: grid; grid-template-columns: 34px minmax(0, 1fr) 42px; gap: 8px; align-items: center; color: var(--cyan); }
+    .ov-meter.warn { color: var(--warn); }
+    .ov-meter.bad { color: var(--bad); }
+    .ov-m-label { color: var(--muted); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+    .ov-m-track { height: 5px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-soft); overflow: hidden; }
+    .ov-m-track i { display: block; height: 100%; min-width: 2px; background: linear-gradient(90deg, rgba(62, 224, 240, 0.25), currentColor); box-shadow: 0 0 8px currentColor; }
+    .ov-m-val { color: var(--ink); font-size: 11px; text-align: right; font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+    .ov-hero { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px 22px; }
+    .ov-hero .ov-meters { flex: 1; min-width: 150px; max-width: 280px; align-self: center; }
+    .ov-list { display: grid; margin-top: 10px; }
+    .ov-item { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 58px; gap: 10px; align-items: center; min-height: 21px; border-top: 1px solid var(--hair-soft); font-size: 12px; }
+    .ov-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .ov-name small { margin-left: 8px; color: var(--faint); font-size: 10px; letter-spacing: 0.04em; }
+    .ov-strip { display: flex; gap: 2px; max-width: 220px; overflow: hidden; }
+    .ov-strip i { flex: none; width: 3px; height: 9px; background: var(--port-idle); }
+    .ov-strip i.on { background: var(--cyan); box-shadow: 0 0 4px rgba(62, 224, 240, 0.55); }
+    .ov-count { text-align: right; color: var(--muted); font-size: 11px; white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-count b { color: var(--ink); font-weight: 560; }
+    .ov-aps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 18px; margin-top: 9px; }
+    .ov-ap { display: grid; grid-template-columns: 8px minmax(0, 0.8fr) minmax(0, 1fr) 16px; gap: 7px; align-items: center; font-size: 11px; min-height: 15px; }
+    .ov-ap .ov-name { font-size: 11px; }
+    .ov-share { height: 4px; background: var(--wash); overflow: hidden; }
+    .ov-share i { display: block; height: 100%; min-width: 2px; background: linear-gradient(90deg, rgba(154, 212, 226, 0.25), var(--ice)); }
+    .ov-wl-exp { margin-top: 9px; }
+    .ov-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+    .ov-cell { min-width: 0; padding: 5px 8px 6px; border: 1px solid var(--hair-soft); background: var(--wash); }
+    .ov-cell b { display: block; color: var(--cyan); font-size: 20px; line-height: 1.1; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-cell span { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .ov-hole { display: flex; align-items: center; gap: 16px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hair-soft); }
+    .ov-ring { flex: none; width: 62px; height: 62px; position: relative; color: var(--cyan); }
+    .ov-ring svg { width: 100%; height: 100%; display: block; transform: rotate(-90deg); }
+    .ov-ring .back { fill: none; stroke: var(--port-idle); stroke-width: 5; }
+    .ov-ring .arc { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: butt; filter: drop-shadow(0 0 3px currentColor); }
+    .ov-ring.idle { color: var(--idle); }
+    .ov-ring-text { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); font-size: 13px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-hole-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; }
+    .ov-kv { min-width: 0; }
+    .ov-kv span { display: block; color: var(--muted); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .ov-kv b { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 13px; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-kv b.ok { color: var(--cyan); }
+    .ov-kv b.idle { color: var(--idle); }
+    .ov-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 290px); gap: 18px; align-items: start; }
+    .ov-split .ov-chassis { max-width: none; margin-top: 2px; }
+    .ov-split .ov-chips { justify-content: flex-end; }
+    .ov-rows { display: grid; gap: 4px; margin-top: 9px; }
+    .ov-rows .ov-kvl { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; border-top: 1px solid var(--hair-soft); padding-top: 4px; }
+    .ov-kvl span { color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; font-size: 10px; white-space: nowrap; }
+    .ov-kvl b { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-bigbar { height: 6px; margin-top: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair-soft); overflow: hidden; color: var(--cyan); }
+    .ov-bigbar.warn { color: var(--warn); }
+    .ov-bigbar.bad { color: var(--bad); }
+    .ov-bigbar i { display: block; height: 100%; background: linear-gradient(90deg, rgba(62, 224, 240, 0.25), currentColor); box-shadow: 0 0 8px currentColor; }
+    @media (max-width: 760px) {
+      .ov-fw { grid-template-columns: 1fr; }
+      .ov-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .ov-split { grid-template-columns: 1fr; }
+      .ov-strip, .ov-spark { display: none; }
+    }
     .port-block { padding: 8px 0; border-top: 1px solid var(--hair-soft); }
     .ap-block { padding: 8px 0 2px; border-top: 1px solid var(--hair-soft); }
     .ap-block:first-child { border-top: 0; padding-top: 0; }
@@ -394,6 +484,7 @@
         <a href="/wireless">Wireless</a>
         <a href="/dns">DNS & DHCP</a>
         <a href="/storage">Storage</a>
+        <a href="/crowdsec">CrowdSec</a>
         <a href="/admin">Admin</a>
       </nav>
       <main id="page"></main>
@@ -2156,12 +2247,65 @@
       return String(item.value);
     }
 
+    function pctOf(text) {
+      const num = parseFloat(String(text == null ? "" : text));
+      return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : null;
+    }
+
+    function loadTone(pct) {
+      return pct >= 90 ? "bad" : pct >= 75 ? "warn" : "ok";
+    }
+
+    function ovMeter(label, pct, text, tone) {
+      if (pct == null) return null;
+      return el("div", { class: "ov-meter " + (tone || loadTone(pct)), role: "img", "aria-label": label + " " + (text || Math.round(pct) + "%") }, [
+        el("span", { class: "ov-m-label" }, [label]),
+        el("span", { class: "ov-m-track" }, [el("i", { style: "width:" + pct.toFixed(1) + "%" })]),
+        el("span", { class: "ov-m-val" }, [text || Math.round(pct) + "%"]),
+      ]);
+    }
+
+    function ovChip(label, value) {
+      if (value == null || value === "") return null;
+      return el("span", { class: "ov-chip" }, [label + " ", el("b", {}, [String(value)])]);
+    }
+
+    function ovSpark(series) {
+      const lines = (series || [])
+        .map((list) => (Array.isArray(list) ? list : []).map(Number).filter(Number.isFinite))
+        .filter((list) => list.length > 1);
+      if (!lines.length) return null;
+      const w = 120;
+      const h = 28;
+      const top = Math.max(1, ...lines.map((list) => Math.max(...list)));
+      const node = svg("svg", { viewBox: "0 0 " + w + " " + h, preserveAspectRatio: "none", class: "ov-spark", "aria-hidden": "true" });
+      lines.forEach((values, idx) => {
+        const step = w / (values.length - 1);
+        const pts = values.map((v, i) => (i * step).toFixed(1) + " " + (h - 2 - (v / top) * (h - 5)).toFixed(1));
+        if (idx === 0) node.append(svg("polygon", { points: "0 " + h + " " + pts.join(" ") + " " + w + " " + h, class: "fill" }));
+        node.append(svg("polyline", { points: pts.join(" "), class: "line l" + idx }));
+      });
+      return node;
+    }
+
+    function ovLive(chart) {
+      if (!chart || typeof chart !== "object") return null;
+      const spark = ovSpark([chart.in, chart.out]);
+      if (!spark) return null;
+      const text = [];
+      if (chart.in_text) text.push("↓ ", el("b", {}, [chart.in_text]), " ");
+      if (chart.out_text) text.push("↑ ", el("b", {}, [chart.out_text]));
+      return el("div", { class: "ov-live", title: chart.name || "" }, [el("span", {}, text), spark]);
+    }
+
+    function ovHead(title, live) {
+      return el("div", { class: "ov-head" }, [el("h2", {}, [title]), live || ""]);
+    }
+
     function firewallReadings(node) {
       const bits = [];
       if (node.cpu) bits.push("CPU " + node.cpu);
       if (node.memory) bits.push("Mem " + node.memory);
-      if (node.states) bits.push(node.states + (node.states_unit ? " " + node.states_unit : ""));
-      else if (node.gateways) bits.push("Gateways " + node.gateways + (node.gateways_unit ? " " + node.gateways_unit : ""));
       return bits.join(" · ");
     }
 
@@ -2175,6 +2319,8 @@
         role_tone: "idle",
         cpu: figureValue(src, "CPU"),
         memory: figureValue(src, "Memory"),
+        disk: figureValue(src, "Disk"),
+        uptime: figureValue(src, "Uptime"),
         states,
         states_unit: states ? "states" : "",
         gateways: figureValue(src, "Gateways"),
@@ -2184,22 +2330,39 @@
     }
 
     function firewallCard(node) {
-      const kids = [el("p", { class: "ov-host" }, [node.name || node.address || "Firewall"])];
-      if (node.role) kids.push(el("p", { class: "ov-role " + (node.role_tone || "ok") }, [node.role]));
+      const id = el("div", { class: "ov-id" }, [el("p", { class: "ov-host" }, [node.name || node.address || "Firewall"])]);
       if (!node.ok) {
-        kids.push(el("p", { class: "hint" }, [node.hint || "No answer"]));
-        return el("div", { class: "ov-fw caution" }, kids);
+        if (node.role) id.append(el("p", { class: "ov-role " + (node.role_tone || "ok") }, [node.role]));
+        id.append(el("p", { class: "hint" }, [node.hint || "No answer"]));
+        return el("div", { class: "ov-fw caution" }, [id]);
       }
-      const reading = firewallReadings(node);
-      if (reading) kids.push(el("p", { class: "ov-read" }, [reading]));
+      const sub = [];
+      if (node.role) sub.push(el("span", { class: "ov-role " + (node.role_tone || "ok") }, [node.role]));
+      if (node.version) sub.push(el("span", { class: "ov-ver", title: node.version }, [node.version]));
+      if (sub.length) id.append(el("div", { class: "ov-sub" }, sub));
+      const gateways = node.gateways ? node.gateways + (node.gateways_unit ? " " + node.gateways_unit : "") : "";
+      const chips = [ovChip("Up", node.uptime), ovChip("GW", gateways), ovChip("States", node.states)].filter(Boolean);
+      if (chips.length) id.append(el("div", { class: "ov-chips" }, chips));
+      const meters = [
+        ovMeter("CPU", pctOf(node.cpu), node.cpu),
+        ovMeter("Mem", pctOf(node.memory), node.memory),
+        ovMeter("Disk", pctOf(node.disk), node.disk),
+      ].filter(Boolean);
+      const kids = [id];
+      if (meters.length) kids.push(el("div", { class: "ov-meters" }, meters));
+      else {
+        const reading = firewallReadings(node);
+        if (reading) kids.push(el("p", { class: "ov-read" }, [reading]));
+      }
       return el("div", { class: "ov-fw" }, kids);
     }
 
     function renderOverviewSecurity(src) {
       if (!src || !src.configured || !src.ok) return quietBlock("/security", "Security", src || {}, "ov-security");
       const nodes = firewallNodes(src);
+      const charts = src.charts || {};
       return el("a", { class: "panel ov ov-security", href: "/security" }, [
-        el("h2", {}, ["Security"]),
+        ovHead("Security", ovLive(charts.throughput)),
         el("div", { class: "ov-fws" + (nodes.length === 1 ? " one" : "") }, nodes.map(firewallCard)),
       ]);
     }
@@ -2210,23 +2373,36 @@
       const rows = sw.rows || group(src, "Switches").rows || [];
       const online = rows.filter((row) => row.tone === "ok").length;
       const tone = rows.length ? (sw.tone || "idle") : "idle";
-      const kids = [
-        el("h2", {}, ["Switching"]),
+      const byName = new Map((sw.nodes || []).filter((n) => n && n.kind === "switch").map((n) => [n.name, n]));
+      const portsPct = sw.ports ? (sw.ports_up / sw.ports) * 100 : null;
+      const hero = [
         el("div", { class: "ov-stat" }, [
           el("p", { class: "ov-num " + tone }, [rows.length ? String(online) + "/" + String(rows.length) : "0"]),
           el("p", { class: "unit" }, ["switches online"]),
         ]),
       ];
-      if (rows.length) {
-        const ticks = el("div", {
-          class: "ov-ticks",
-          role: "img",
-          "aria-label": online + " of " + rows.length + (rows.length === 1 ? " switch online" : " switches online"),
-        });
-        rows.forEach((row) => ticks.append(el("i", { class: row.tone === "ok" ? "on" : (row.tone || "idle") })));
-        kids.push(ticks);
-      }
-      return el("a", { class: "panel ov", href: "/switching" }, kids);
+      const meters = [ovMeter("Ports", portsPct, sw.ports ? sw.ports_up + "/" + sw.ports : "", "ok")].filter(Boolean);
+      if (meters.length) hero.push(el("div", { class: "ov-meters" }, meters));
+      if (sw.clients != null) hero.push(el("div", { class: "ov-chips" }, [ovChip("Clients", sw.clients)]));
+      const shown = rows.slice(0, 4);
+      const list = el("div", { class: "ov-list", "aria-label": online + " of " + rows.length + " switches online" });
+      shown.forEach((row) => {
+        const node = byName.get(row.name) || {};
+        const flags = Array.isArray(row.strip) ? row.strip : [];
+        const portText = node.ports != null ? node.ports_up + "/" + node.ports : "";
+        list.append(el("div", { class: "ov-item" }, [
+          el("i", { class: "ov-dot " + (row.tone || "idle") }),
+          el("span", { class: "ov-name", title: row.meta || "" }, [row.name, node.model ? el("small", {}, [node.model]) : ""]),
+          flags.length ? el("span", { class: "ov-strip", title: portText + " ports up" }, flags.slice(0, 52).map((f) => el("i", { class: f ? "on" : "" }))) : el("span"),
+          el("span", { class: "ov-count" }, [node.clients != null ? el("b", {}, [String(node.clients)]) : "", node.clients != null ? " cl" : (row.state || "")]),
+        ]));
+      });
+      if (rows.length > shown.length) list.append(el("div", { class: "ov-item" }, [el("span"), el("span", { class: "ov-name" }, ["+" + (rows.length - shown.length) + " more"]), el("span"), el("span")]));
+      return el("a", { class: "panel ov", href: "/switching" }, [
+        ovHead("Switching", ovLive(sw.throughput)),
+        el("div", { class: "ov-hero" }, hero),
+        list,
+      ]);
     }
 
     function experienceLatest(experience) {
@@ -2281,7 +2457,7 @@
       const unit = !wl.clients_unit || wl.clients_unit === "wireless" ? "clients" : wl.clients_unit;
       const counts = experienceLatest(wl.experience);
       const kids = [
-        el("h2", {}, ["Wireless"]),
+        ovHead("Wireless", ovLive(wl.throughput)),
         el("div", { class: "ov-pair" }, [
           el("div", { class: "ov-stat" }, [
             el("p", { class: "ov-num " + (total ? tone : "idle") }, [total ? String(online) + "/" + String(total) : "0"]),
@@ -2293,13 +2469,25 @@
           ]),
         ]),
       ];
+      const aps = Array.isArray(wl.rows) ? wl.rows.slice(0, 6) : [];
+      if (aps.length) {
+        const load = (row) => { const n = parseInt(String(row.clients || ""), 10); return Number.isFinite(n) ? n : 0; };
+        const peak = Math.max(1, ...aps.map(load));
+        kids.push(el("div", { class: "ov-aps" }, aps.map((row) => el("div", { class: "ov-ap", title: [row.model, row.channel].filter(Boolean).join(" · ") }, [
+          el("i", { class: "ov-dot " + (row.tone || "idle") }),
+          el("span", { class: "ov-name" }, [row.name]),
+          el("span", { class: "ov-share" }, [el("i", { style: "width:" + Math.round((load(row) / peak) * 100) + "%" })]),
+          el("span", { class: "ov-count" }, [el("b", {}, [String(load(row))])]),
+        ]))));
+      }
       if (counts) {
-        kids.push(experienceBar(counts));
+        const wrap = el("div", { class: "ov-wl-exp" }, [experienceBar(counts)]);
         const key = el("div", { class: "ov-key" });
         [["excellent", "Excellent"], ["good", "Good"], ["fair", "Fair"], ["poor", "Poor"]].forEach((item) => {
           key.append(el("span", { class: item[0] }, [el("b", {}, [String(counts[item[0]])]), item[1]]));
         });
-        kids.push(key);
+        wrap.append(key);
+        kids.push(wrap);
       } else kids.push(el("p", { class: "ov-dash" }, ["No signal reported"]));
       return el("a", { class: "panel ov", href: "/wireless" }, kids);
     }
@@ -2309,33 +2497,54 @@
       if (!src.ok) return el("p", { class: "ov-line" }, [el("span", { class: "state " + (src.tone || "bad") }, [src.status_label || "Unreachable"])]);
       if (!src.manage) return el("p", { class: "ov-line" }, [el("span", { class: "state idle" }, [src.headline === "Off" ? "Off" : (src.status_label || "Off")])]);
       const counts = src.counts || {};
-      return el("p", { class: "ov-line" }, [
-        countWord(counts.leases, "lease", "leases") + " · " +
-        countWord(counts.records, "host record", "host records") + " · " +
-        countWord(counts.reservations, "reservation", "reservations"),
+      const cell = (value, label) => el("div", { class: "ov-cell" }, [el("b", {}, [value == null ? "–" : String(value)]), el("span", {}, [label])]);
+      return el("div", { class: "ov-counts" }, [
+        cell(counts.leases, "Leases"),
+        cell(counts.records, "Host records"),
+        cell(counts.reservations, "Reservations"),
+        cell(counts.ranges, "Ranges"),
+        cell(counts.forwards, "Forwards"),
       ]);
     }
 
-    function piholeLine(src) {
-      if (!src || !src.configured) return el("p", { class: "ov-dash" }, ["Pi-hole —"]);
-      if (!src.ok) {
-        return el("p", { class: "ov-line" }, [
-          "Pi-hole ",
-          el("span", { class: "state " + (src.tone || "bad") }, [src.status_label || "Unreachable"]),
-        ]);
-      }
-      if (src.blocking == null && src.percent == null) {
-        return el("p", { class: "ov-line" }, [
-          "Pi-hole ",
-          el("span", { class: "state idle" }, [src.status_label || "—"]),
-        ]);
-      }
-      const blocking = src.blocking == null ? "—" : (src.blocking ? "on" : "off");
-      return el("p", { class: "ov-line" }, [
-        "Pi-hole blocking ",
-        el("span", { class: "state " + (src.blocking ? "ok" : "idle") }, [blocking]),
-        " · " + percentText(src.percent) + " blocked",
+    function ovKv(label, value, tone) {
+      return el("div", { class: "ov-kv" }, [el("span", {}, [label]), el("b", { class: tone || "" }, [value == null || value === "" ? "—" : String(value)])]);
+    }
+
+    function ringSvg(pct) {
+      const r = 24;
+      const c = 2 * Math.PI * r;
+      const arc = pct == null ? 0 : (Math.max(0, Math.min(100, pct)) / 100) * c;
+      return svg("svg", { viewBox: "0 0 60 60", "aria-hidden": "true" }, [
+        svg("circle", { class: "back", cx: 30, cy: 30, r }),
+        svg("circle", { class: "arc", cx: 30, cy: 30, r, "stroke-dasharray": arc.toFixed(1) + " " + c.toFixed(1) }),
       ]);
+    }
+
+    function piholeBlock(src) {
+      const configured = !!(src && src.configured);
+      const failed = configured && !src.ok;
+      const known = configured && !failed && (src.blocking != null || src.percent != null || src.queries != null);
+      const pct = known && Number.isFinite(Number(src.percent)) ? Number(src.percent) : null;
+      const ring = el("div", { class: "ov-ring" + (known ? "" : " idle"), role: "img", "aria-label": "Pi-hole " + (pct == null ? "no data" : percentText(pct) + " blocked") }, [
+        ringSvg(pct),
+        el("div", { class: "ov-ring-text" }, [pct == null ? "—" : percentText(pct)]),
+      ]);
+      let grid;
+      if (!configured) grid = [ovKv("Pi-hole", "not set", "idle")];
+      else if (failed) grid = [ovKv("Pi-hole", src.status_label || "Unreachable", "idle")];
+      else {
+        const num = (v) => (Number.isFinite(Number(v)) && v != null ? Number(v).toLocaleString() : "—");
+        grid = [
+          ovKv("Blocking", src.blocking == null ? "—" : (src.blocking ? "on" : "off"), src.blocking ? "ok" : "idle"),
+          ovKv("Queries", num(src.queries)),
+          ovKv("Blocked", num(src.blocked)),
+          ovKv("Allow / deny", (src.allow || []).length + " / " + (src.deny || []).length),
+          ovKv("Local DNS", src.local_dns ? "on" : "off", src.local_dns ? "ok" : "idle"),
+          ovKv("API", src.api ? (/^v/i.test(src.api) ? src.api : "v" + src.api) : "—"),
+        ];
+      }
+      return el("div", { class: "ov-hole" }, [ring, el("div", { class: "ov-hole-grid" }, grid)]);
     }
 
     function renderOverviewDns(data) {
@@ -2343,19 +2552,35 @@
       const pihole = (data.sources && data.sources.pihole) || {};
       const failed = !!(dns.configured && !dns.ok);
       return el("a", { class: "panel ov" + (failed ? " caution" : ""), href: "/dns" }, [
-        el("h2", {}, ["DNS & DHCP"]),
+        ovHead("DNS & DHCP"),
         dnsLine(dns),
-        piholeLine(pihole),
+        piholeBlock(pihole),
       ]);
     }
 
     function renderOverviewStorage(src) {
       if (!src || !src.configured || !src.ok) return quietBlock("/storage", "Storage", src || {}, "ov-storage");
-      return el("a", { class: "panel ov ov-storage", href: "/storage" }, [
-        el("h2", {}, ["Storage"]),
-        el("p", { class: "ov-num " + (src.tone || "ok") }, [src.headline || "–"]),
+      const used = pctOf(src.headline);
+      const tone = src.tone || "ok";
+      const left = [
+        el("p", { class: "ov-num " + tone }, [src.headline || "–"]),
         src.unit ? el("p", { class: "unit" }, [src.unit]) : "",
-        el("div", { class: "ov-chassis" }, [chassisSvg(src)]),
+      ];
+      if (used != null) left.push(el("div", { class: "ov-bigbar " + (used >= 90 ? "bad" : used >= 80 ? "warn" : ""), role: "img", "aria-label": src.headline + " percent used" }, [el("i", { style: "width:" + used.toFixed(1) + "%" })]));
+      const stats = (src.stats || []).filter((s) => s && s.label && s.value != null).slice(0, 4);
+      if (stats.length) left.push(el("div", { class: "ov-rows" }, stats.map((s) => el("div", { class: "ov-kvl" }, [el("span", {}, [s.label]), el("b", {}, [String(s.value)])]))));
+      const bays = Array.isArray(src.bays) ? src.bays : [];
+      const healthy = bays.filter((b) => b.tone === "ok").length;
+      const shares = group(src, "Shares").rows || [];
+      const chips = [
+        bays.length ? ovChip("Disks", healthy + "/" + bays.length) : null,
+        shares.length ? ovChip("Shares", shares.length) : null,
+      ].filter(Boolean);
+      const right = [el("div", { class: "ov-chassis" }, [chassisSvg(src)])];
+      if (chips.length) right.push(el("div", { class: "ov-chips" }, chips));
+      return el("a", { class: "panel ov ov-storage", href: "/storage" }, [
+        ovHead("Storage"),
+        el("div", { class: "ov-split" }, [el("div", {}, left), el("div", {}, right)]),
       ]);
     }
 
@@ -2368,6 +2593,86 @@
         renderOverviewDns(data),
         renderOverviewStorage(sources.unas || {}),
       ]);
+    }
+
+    function csAgo(iso) {
+      const stamp = Date.parse(iso || "");
+      if (!Number.isFinite(stamp)) return "";
+      const mins = Math.max(0, Math.round((Date.now() - stamp) / 60000));
+      if (mins < 1) return "just now";
+      if (mins < 60) return mins + "m ago";
+      const hours = Math.round(mins / 60);
+      return hours < 24 ? hours + "h ago" : Math.round(hours / 24) + "d ago";
+    }
+
+    function csBars(timeline) {
+      const values = (Array.isArray(timeline) ? timeline : []).map((n) => (Number.isFinite(Number(n)) ? Number(n) : 0));
+      const peak = Math.max(1, ...values);
+      const w = 240;
+      const h = 44;
+      const step = w / Math.max(1, values.length);
+      const node = svg("svg", { viewBox: "0 0 " + w + " " + h, preserveAspectRatio: "none", class: "cs-bars", role: "img", "aria-label": "Alerts per hour over the last 24 hours" });
+      values.forEach((v, i) => {
+        const bar = Math.max(v ? 3 : 1, (v / peak) * (h - 4));
+        node.append(svg("rect", { x: (i * step + 1).toFixed(1), y: (h - bar).toFixed(1), width: Math.max(1, step - 2).toFixed(1), height: bar.toFixed(1), class: v ? "on" : "" }, [svg("title", {}, [v + (v === 1 ? " alert" : " alerts")])]));
+      });
+      return node;
+    }
+
+    function renderCrowdsec(data) {
+      const src = (data.sources && data.sources.crowdsec) || {};
+      if (!src.configured || !src.ok) return idlePanel(src, "CrowdSec");
+      const counts = src.counts || {};
+      const board = el("div", { class: "board" });
+      const heroes = el("div", { class: "heroes" });
+      if (src.decisions_known) {
+        heroes.append(figure("Local bans", String(counts.local || 0), "ok", "active decisions", true));
+        heroes.append(figure("Community", Number(counts.community || 0).toLocaleString(), "idle", "blocklist entries"));
+      }
+      if (src.alerts_known) {
+        heroes.append(figure("Alerts", String(counts.alerts || 0), counts.alerts ? "warn" : "ok", "last 24 hours"));
+        heroes.append(figure("Servers", String(counts.machines || 0), "ok", "reporting alerts"));
+      }
+      board.append(heroes);
+      if (src.warning) board.append(el("p", { class: "warning" }, [src.warning]));
+      if (src.hint) board.append(el("p", { class: "hint" }, [src.hint]));
+      if (src.alerts_known) {
+        board.append(el("section", { class: "panel" }, [
+          el("div", { class: "panel-head" }, [el("h2", {}, ["Alerts per hour"]), el("p", { class: "host" }, ["Last 24 hours, newest on the right"])]),
+          csBars(src.timeline),
+          el("div", { class: "cs-axis" }, [el("span", {}, ["24h ago"]), el("span", {}, ["now"])]),
+        ]));
+        const servers = (src.machines || []).map((m) => ({
+          name: m.name,
+          meta: m.last ? "last " + csAgo(m.last) : "",
+          state: String(m.alerts),
+          tone: "ok",
+        }));
+        const scenarios = (src.scenarios || []).map((s) => ({ name: s.name, meta: "", state: String(s.count), tone: "warn" }));
+        const countries = (src.countries || []).map((c) => ({ name: c.name, meta: "", state: String(c.count), tone: "idle" }));
+        board.append(el("div", { class: "sections" }, [
+          fillPanel("Servers", servers, "No alerts from any server"),
+          fillPanel("Top scenarios", scenarios, "No scenarios fired"),
+          fillPanel("Source countries", countries, "No countries reported"),
+        ]));
+      }
+      const recent = (src.alerts || []).slice(0, 12).map((a) => ({
+        name: a.ip || "unknown",
+        meta: [a.machine, a.scenario, a.country, a.as].filter(Boolean).join(" · "),
+        state: [a.action, csAgo(a.time)].filter(Boolean).join(" · "),
+        tone: a.action === "ban" ? "bad" : "idle",
+      }));
+      const bans = (src.decisions || []).map((d) => ({
+        name: d.value,
+        meta: [d.scenario, d.origin].filter(Boolean).join(" · "),
+        state: [d.type, d.duration].filter(Boolean).join(" · "),
+        tone: "warn",
+      }));
+      const lower = el("div", { class: "sections cs-two" });
+      if (src.alerts_known) lower.append(fillPanel("Recent alerts", recent, "No alerts in the last 24 hours"));
+      if (src.decisions_known) lower.append(fillPanel("Local decisions", bans, "No local bans active", [counts.local > bans.length ? "Showing " + bans.length + " of " + counts.local : ""]));
+      if (lower.children.length) board.append(lower);
+      return board;
     }
 
     function activeDraw() {
@@ -2383,6 +2688,7 @@
       "/switching": renderSwitching,
       "/wireless": renderWireless,
       "/dns": renderDns,
+      "/crowdsec": renderCrowdsec,
       "/storage": renderStorage,
     };
 
@@ -2425,6 +2731,7 @@
           el("option", { value: "opnsense" }, ["OPNsense"]),
           el("option", { value: "unas" }, ["UNAS Pro"]),
           el("option", { value: "pihole" }, ["Pi-hole"]),
+          el("option", { value: "crowdsec" }, ["CrowdSec"]),
         ])]),
         field("url", "URL"),
         field("site", "Site"),
@@ -2447,10 +2754,14 @@
         for (const name of ["site", "api_key", "key", "secret", "user", "password"]) {
           form.querySelector('[data-field="' + name + '"]').hidden = true;
         }
-        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : app === "pihole" ? ["password", "api_key"] : ["site", "api_key", "user", "password"];
+        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : app === "pihole" ? ["password", "api_key"] : app === "crowdsec" ? ["api_key", "user", "password"] : ["site", "api_key", "user", "password"];
         for (const name of visible) form.querySelector('[data-field="' + name + '"]').hidden = false;
         const passwordLabel = form.querySelector('[data-field="password"]');
-        if (passwordLabel && passwordLabel.firstChild) passwordLabel.firstChild.textContent = app === "pihole" ? "App password" : "Password";
+        if (passwordLabel && passwordLabel.firstChild) passwordLabel.firstChild.textContent = app === "pihole" ? "App password" : app === "crowdsec" ? "Machine password" : "Password";
+        const keyLabel = form.querySelector('[data-field="api_key"]');
+        if (keyLabel && keyLabel.firstChild) keyLabel.firstChild.textContent = app === "crowdsec" ? "Bouncer key" : "API key";
+        const userLabel = form.querySelector('[data-field="user"]');
+        if (userLabel && userLabel.firstChild) userLabel.firstChild.textContent = app === "crowdsec" ? "Machine ID" : "Username";
       };
       form.app.addEventListener("change", show);
       show();
