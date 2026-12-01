@@ -165,13 +165,14 @@
     .heroes.compact .figure { padding: 6px 10px 8px; }
     .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
     .heroes.compact h2 { margin-bottom: 4px; }
-    .meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .meters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
     .meter { display: grid; gap: 6px; align-content: start; }
     .meter h2 { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
     .meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
     .meter-top .unit { margin: 0; }
     .meter-val { flex: none; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; }
     .spark { width: 100%; height: 112px; display: block; }
+    .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
     .legend .out { color: var(--out); }
@@ -825,7 +826,7 @@
       if (defs.length) nodes.push(svg("defs", {}, defs));
       nodes.push(svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
       nodes.push(...areas, ...strokes);
-      return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", role: "img", "aria-label": label }, nodes);
+      return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", preserveAspectRatio: wide ? "none" : "xMidYMid meet", role: "img", "aria-label": label }, nodes);
     }
 
     function percentScale(values) {
@@ -900,7 +901,7 @@
           el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
         ]),
         rates
-          ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput")
+          ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput", options.wide ? { w: 1200, h: 200 } : null)
           : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
       ]);
       if (options.note) card.append(el("p", { class: "host" }, [options.note]));
@@ -930,6 +931,7 @@
           choices: list,
           selected: chart.id,
           note: fallback ? charts.note : "",
+          wide: true,
           onChange: draw,
         }));
       };
@@ -1190,8 +1192,6 @@
       }
       const charts = src.charts || {};
       const meters = el("div", { class: "meters" });
-      meters.append(chartCard("CPU", meterText(src, "CPU"), charts.cpu));
-      meters.append(chartCard("Memory", meterText(src, "Memory"), charts.memory));
       meters.append(firewallThroughput(charts));
       board.append(meters);
       const top = el("div", { class: "sections sx-two" }, [sxGateways(src, src.host), sxHa(src)]);
