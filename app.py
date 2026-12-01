@@ -3085,7 +3085,7 @@ def apply_dns(kind: str, action: str, uuid: str, fields: dict) -> dict:
     return saved
 
 
-_PIHOLE = {"url": "", "sid": ""}
+_PIHOLE = {"url": "", "sid": "", "hold": 0.0}
 _PIHOLE_LOCK = threading.Lock()
 _DOMAIN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -3104,7 +3104,12 @@ def _pihole_call(method: str, url: str, body: dict | None = None, headers: dict 
 
 
 def _v6_login(url: str, password: str) -> str:
+    if time.monotonic() < _PIHOLE["hold"]:
+        raise PiholeError("HTTP 429", 429)
     code, raw = _pihole_call("POST", url + "/api/auth", {"password": password})
+    print(f"hearth pihole login http={code}", flush=True)
+    if code == 429:
+        _PIHOLE["hold"] = time.monotonic() + 120  # Pi-hole has no free seats, so stop asking for two minutes
     body = json_body(raw)
     session = body.get("session") if isinstance(body, dict) else None
     sid = str(session.get("sid") or "") if isinstance(session, dict) else ""
@@ -3129,6 +3134,7 @@ def pihole_v6(url: str, password: str, method: str, path: str, body: dict | None
             _PIHOLE["sid"] = sid
         code, raw = _pihole_call(method, url + path, body, {"X-FTL-SID": sid})
         if code == 401:
+            print("hearth pihole session rejected, logging in again", flush=True)
             _PIHOLE["sid"] = ""
             sid = _v6_login(url, password)
             _PIHOLE["url"] = url
