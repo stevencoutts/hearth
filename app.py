@@ -5090,7 +5090,26 @@ def prepare_database() -> None:
         print("hearth database unavailable", exc.__class__.__name__, flush=True)
 
 
+def pihole_logout() -> None:
+    """Free our Pi-hole seat. v6 caps concurrent sessions and answers 429 once they are used up."""
+    with _PIHOLE_LOCK:
+        sid, url = _PIHOLE["sid"], _PIHOLE["url"]
+        _PIHOLE["sid"] = ""
+    if sid and url:
+        try:
+            _pihole_call("DELETE", url + "/api/auth", None, {"X-FTL-SID": sid})
+        except Exception:  # noqa: BLE001 - shutting down anyway
+            pass
+
+
 def serve() -> None:
+    import signal
+
+    def stop(_signum, _frame):
+        pihole_logout()
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
     prepare_database()
     threading.Thread(target=poll_loop, name="hearth-poll", daemon=True).start()
     port = 8080
