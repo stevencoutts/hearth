@@ -226,6 +226,25 @@
     .ad-err:empty { display: none; }
     .ad-toast { margin: 10px 0 0; padding: 8px 14px; border: 1px solid var(--cyan); background: var(--wash); color: var(--cyan); font-size: 12px; }
     @media (max-width: 760px) { .ad-cards { grid-template-columns: 1fr; } .ad-form { grid-template-columns: 1fr; } }
+    .dns-board { flex: none; min-height: auto; }
+    .dns-board > * { flex-shrink: 0; }
+    .dns-hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+    .dns-card .nd-top .node-name { font-size: 20px; }
+    .dns-nets { display: grid; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hair-soft); }
+    .ov-meter.dns-net { grid-template-columns: 190px minmax(0, 1fr) 36px; }
+    .dns-net .ov-m-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0.04em; }
+    .dns-chips { margin-top: 14px; }
+    .dns-tabs { padding: 4px; border: 1px solid var(--hair); background: var(--wash); width: fit-content; max-width: 100%; }
+    .dns-tabs button { border-color: transparent; background: transparent; display: inline-flex; align-items: center; gap: 8px; }
+    .dns-tabs button b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 500; letter-spacing: 0; color: var(--ink); font-size: 11px; }
+    .dns-tabs button.on { background: var(--nav-on); box-shadow: 0 0 10px -3px var(--cyan); }
+    .dns-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 8px; align-content: start; }
+    .dns-list > :not(.row) { grid-column: 1 / -1; }
+    .dns-list > .row { border: 1px solid var(--hair-soft); border-left: 2px solid var(--cyan); background: var(--wash); padding: 8px 12px; align-items: center; }
+    .dns-list > .row:hover { background: var(--hover); border-color: var(--hair); border-left-color: var(--cyan); }
+    .dns-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+    .dns-three > .wide { grid-column: 1 / -1; }
+    @media (max-width: 1100px) { .dns-hero, .dns-three { grid-template-columns: 1fr; } }
     .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
@@ -1977,14 +1996,9 @@
     function dnsManager(src) {
       const counts = src.counts || {};
       const board = el("div", { class: "board" });
-      const summary = el("div", { class: "dns-counts" });
-      DNS_TABS.forEach((item) => {
-        summary.append(figure(item[1], String(counts[item[0]] == null ? 0 : counts[item[0]]), "ok", ""));
-      });
-      board.append(summary);
       const tabs = el("div", { class: "dns-tabs" });
       DNS_TABS.forEach((item) => {
-        const button = el("button", { type: "button", class: item[0] === dnsView.section ? "on" : "" }, [item[1]]);
+        const button = el("button", { type: "button", class: item[0] === dnsView.section ? "on" : "" }, [item[1], el("b", {}, [String(counts[item[0]] == null ? 0 : counts[item[0]])])]);
         button.addEventListener("click", () => {
           dnsView.section = item[0];
           dnsView.limit = 20;
@@ -1998,7 +2012,7 @@
       const section = dnsView.section;
       const kind = DNS_KIND[section];
       const rows = ((src.sections || {})[section] || []).filter((row) => !dnsView.query || dnsHay(section, row).includes(dnsView.query.toLowerCase()));
-      const panel = el("section", { class: "panel" });
+      const panel = el("section", { class: "panel dns-list" });
       const tools = el("div", { class: "dns-tools" }, [
         el("input", { type: "search", value: dnsView.query, placeholder: "Filter", "aria-label": "Filter " + section, "data-dns-filter": "1" }),
       ]);
@@ -2356,55 +2370,117 @@
         if (src.hint) panel.append(el("p", { class: src.hint.indexOf("refused") >= 0 ? "error" : "hint" }, [src.hint]));
         return panel;
       }
-      const wrap = el("div", { class: "board" });
-      const panel = el("section", { class: "panel" });
-      panel.append(el("h2", {}, ["Pi-hole"]));
-      const blocking = src.blocking;
-      const counts = el("div", { class: "dns-counts pihole-status" });
-      counts.append(figure("Blocking", blocking == null ? "—" : (blocking ? "On" : "Off"), blocking ? "ok" : "idle", ""));
-      counts.append(figure("Queries", src.queries == null ? "—" : String(src.queries), "ok", ""));
-      counts.append(figure("Blocked", src.blocked == null ? "—" : String(src.blocked), "ok", ""));
-      const pct = src.percent == null ? "—" : (Number(src.percent) % 1 === 0 ? String(Math.round(Number(src.percent))) : String(src.percent)) + "%";
-      counts.append(figure("Percent", pct, "ok", ""));
-      panel.append(counts);
-      const bits = [];
-      if (src.host) bits.push(src.host);
-      if (src.api === "v5" || src.api === "v6") bits.push(src.api);
-      const when = snapshotWhen(src.taken);
-      if (when) bits.push("Snapshot " + when);
-      if (bits.length) panel.append(el("p", { class: "host" }, [bits.join(" · ")]));
+      const wrap = el("div", { class: "dns-three" });
+      if (piholeView.error && !piholeView.form) wrap.append(el("p", { class: "error wide" }, [piholeView.error]));
+      wrap.append(piholeDomains(src, "allow", "Allow"), piholeDomains(src, "deny", "Deny"));
+      if (src.local_dns) wrap.append(piholeRecords(src));
+      else wrap.append(el("p", { class: "empty" }, ["This Pi-hole has no local DNS API."]));
+      return wrap;
+    }
+
+    function dnsStrip(dns, pi) {
+      const counts = dns.counts || {};
+      const dnsUp = dns.configured && dns.ok;
+      const piUp = pi.configured && pi.ok;
+      const bad = (dns.configured && !dns.ok) || (pi.configured && !pi.ok);
+      const tone = bad ? "warn" : dnsUp || piUp ? "ok" : "idle";
+      const text = bad ? (pi.configured && !pi.ok ? "Pi-hole unreachable" : "Dnsmasq unreachable") : dnsUp || piUp ? "DNS & DHCP healthy" : "Nothing connected";
+      const kids = [el("span", { class: "nd-pulse " + tone }, [el("i", { class: "ov-dot " + tone }), text])];
+      if (dnsUp) {
+        kids.push(el("span", { class: "nd-stat" }, ["Leases", el("b", {}, [String(counts.leases == null ? 0 : counts.leases)])]));
+        kids.push(el("span", { class: "nd-stat" }, ["Records", el("b", {}, [String(counts.records == null ? 0 : counts.records)])]));
+        kids.push(el("span", { class: "nd-stat" }, ["Reservations", el("b", {}, [String(counts.reservations == null ? 0 : counts.reservations)])]));
+      }
+      if (piUp && pi.percent != null) kids.push(el("span", { class: "nd-stat" }, ["Blocked today", el("b", { class: "sw-rate" }, [percentText(Number(pi.percent))])]));
+      return el("div", { class: "nd-strip" }, kids);
+    }
+
+    function dnsHeroDhcp(dns) {
+      const counts = dns.counts || {};
+      const leases = (dns.sections && dns.sections.leases) || [];
+      const reserved = leases.filter((l) => l.reserved).length;
+      const gauge = ndGauge("Reserved", reserved + "/" + leases.length, leases.length ? (reserved / leases.length) * 100 : null);
+      gauge.classList.remove("warn", "bad", "idle");
+      gauge.classList.add("ok");
+      const by = new Map();
+      leases.forEach((l) => by.set(l.where || "other", (by.get(l.where || "other") || 0) + 1));
+      const nets = Array.from(by.entries()).sort((x, y) => y[1] - x[1]).slice(0, 7);
+      const peak = Math.max(1, ...nets.map((n) => n[1]));
+      const rows = nets.map(([name, n]) => el("div", { class: "ov-meter ok dns-net" }, [
+        el("span", { class: "ov-m-label", title: name }, [name]),
+        el("span", { class: "ov-m-track" }, [el("i", { style: "width:" + ((n / peak) * 100).toFixed(1) + "%" })]),
+        el("span", { class: "ov-m-val" }, [String(n)]),
+      ]));
+      return el("article", { class: "panel node dns-card" }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, ["DHCP and local DNS"]), el("p", { class: "node-name" }, ["Dnsmasq"]), el("p", { class: "host" }, [dns.host || ""])]),
+          el("span", { class: "nd-role ok" }, [el("i", { class: "ov-dot ok" }), "Serving"]),
+        ]),
+        el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, [
+          ndTile("Leases", String(counts.leases == null ? leases.length : counts.leases), "active now"),
+          ndTile("Host records", String(counts.records == null ? 0 : counts.records), "local names"),
+          ndTile("Ranges", String(counts.ranges == null ? 0 : counts.ranges), "pools"),
+          ndTile("Forwards", String(counts.forwards == null ? 0 : counts.forwards), "domain overrides"),
+        ])]),
+        nets.length ? el("div", { class: "dns-nets" }, [el("span", { class: "nd-gl" }, ["Leases by network"]), ...rows]) : "",
+      ]);
+    }
+
+    function dnsHeroPihole(pi) {
+      if (!pi.configured) {
+        return el("article", { class: "panel node dns-card" }, [el("div", { class: "nd-top" }, [el("div", {}, [el("h2", {}, ["Ad blocking"]), el("p", { class: "node-name" }, ["Pi-hole"])]), el("span", { class: "nd-role idle" }, [el("i", { class: "ov-dot idle" }), "Not set"])]), el("p", { class: "empty" }, [pi.hint || "Pi-hole is not configured."])]);
+      }
+      if (!pi.ok) {
+        return el("article", { class: "panel node caution dns-card" }, [
+          el("div", { class: "nd-top" }, [el("div", {}, [el("h2", {}, ["Ad blocking"]), el("p", { class: "node-name" }, ["Pi-hole"]), el("p", { class: "host" }, [pi.host || ""])]), el("span", { class: "nd-role bad" }, [el("i", { class: "ov-dot bad" }), pi.status_label || "Unreachable"])]),
+          pi.hint ? el("p", { class: pi.hint.indexOf("refused") >= 0 ? "error" : "hint" }, [pi.hint]) : "",
+        ]);
+      }
+      const pct = pi.percent == null ? null : Number(pi.percent);
+      const gauge = ndGauge("Blocked", pct == null ? "–" : percentText(pct), pct);
+      gauge.classList.remove("warn", "bad", "idle");
+      gauge.classList.add("ok");
+      const num = (v) => (v == null || !Number.isFinite(Number(v)) ? "–" : Number(v).toLocaleString());
+      const blocking = pi.blocking;
+      const role = el("span", { class: "nd-role " + (blocking ? "ok" : "warn") }, [el("i", { class: "ov-dot " + (blocking ? "ok" : "warn") }), blocking == null ? "–" : blocking ? "Blocking" : "Paused"]);
+      const actions = [];
       if (blocking != null) {
         const button = el("button", { type: "button" }, [blocking ? "Turn blocking off" : "Turn blocking on"]);
         button.addEventListener("click", async () => {
           button.disabled = true;
           try {
             await commitPihole("/api/pihole/blocking", "POST", { blocking: !blocking });
-            src.blocking = !blocking;
-            src.status_label = src.blocking ? "On" : "Off";
-            src.tone = "ok";
+            pi.blocking = !blocking;
+            pi.status_label = pi.blocking ? "On" : "Off";
             piholeView.error = "";
-            redraw();
           } catch (err) {
             piholeView.error = err.message || "Could not save";
-            redraw();
           }
+          redraw();
         });
-        panel.append(el("div", { class: "dns-tools" }, [button]));
+        actions.push(button);
       }
-      if (piholeView.error && !piholeView.form) panel.append(el("p", { class: "error" }, [piholeView.error]));
-      wrap.append(panel, piholeDomains(src, "allow", "Allow"), piholeDomains(src, "deny", "Deny"));
-      if (src.local_dns) wrap.append(piholeRecords(src));
-      else wrap.append(el("p", { class: "empty" }, ["This Pi-hole has no local DNS API."]));
-      return wrap;
+      const when = snapshotWhen(pi.taken);
+      const chips = [ovChip("Allow", (pi.allow || []).length), ovChip("Deny", (pi.deny || []).length), ovChip("Local DNS", (pi.records || []).length), pi.api ? ovChip("API", pi.api) : null].filter(Boolean);
+      return el("article", { class: "panel node dns-card" }, [
+        el("div", { class: "nd-top" }, [el("div", {}, [el("h2", {}, ["Ad blocking"]), el("p", { class: "node-name" }, ["Pi-hole"]), el("p", { class: "host" }, [[pi.host, when ? "snapshot " + when : ""].filter(Boolean).join(" · ")])]), role]),
+        el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, [ndTile("Queries", num(pi.queries), "total"), ndTile("Blocked", num(pi.blocked), "total")])]),
+        el("div", { class: "ov-chips dns-chips" }, chips),
+        actions.length ? el("div", { class: "ad-actions" }, actions) : "",
+        piholeView.error && !piholeView.form ? el("p", { class: "error" }, [piholeView.error]) : "",
+      ]);
     }
 
     function renderDns(data) {
-      const board = el("div", { class: "board" });
+      const board = el("div", { class: "board dns-board" });
       const src = (data.sources && data.sources.dns) || {};
+      const pi = (data.sources && data.sources.pihole) || {};
       const quiet = !src.configured || src.headline === "Off" || ["Not enabled", "Not installed", "Not set", "No permission", "Not reported"].includes(src.status_label);
-      if (quiet || !src.ok || !src.manage) board.append(idlePanel(src, "DNS & DHCP · Dnsmasq"));
-      else board.append(dnsManager(src));
-      board.append(piholeSection((data.sources && data.sources.pihole) || {}));
+      const managed = !(quiet || !src.ok || !src.manage);
+      board.append(dnsStrip(src, pi));
+      board.append(el("div", { class: "dns-hero" }, [managed ? dnsHeroDhcp(src) : idlePanel(src, "DNS & DHCP · Dnsmasq"), dnsHeroPihole(pi)]));
+      if (managed) board.append(dnsManager(src));
+      board.append(piholeSection(pi));
       return board;
     }
 
