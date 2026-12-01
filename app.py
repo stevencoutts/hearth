@@ -4386,15 +4386,17 @@ def collect_unas() -> dict:
 
 def summarize(sources: dict) -> dict:
     configured = []
+    side_down = False
     for key, item in sources.items():
         if not isinstance(item, dict) or not item.get("configured"):
             continue
-        # A down Pi-hole or CrowdSec stays on its own page. It does not move the header.
+        # A down Pi-hole or CrowdSec is not a network outage, so it only warns and never reads "Degraded".
         if key in ("pihole", "crowdsec") and (item.get("tone") == "bad" or not item.get("ok")):
+            side_down = True
             continue
         configured.append(item)
     if not configured:
-        return {"label": "Waiting on credentials", "tone": "idle"}
+        return {"label": "Needs a look", "tone": "warn"} if side_down else {"label": "Waiting on credentials", "tone": "idle"}
     firewall = sources.get("opnsense") if isinstance(sources.get("opnsense"), dict) else {}
     # Degraded is a gateway down, a loss or delay alarm, or a firewall that did not answer.
     if firewall.get("configured") and (firewall.get("tone") in ("bad", "warn") or not firewall.get("ok")):
@@ -4404,6 +4406,8 @@ def summarize(sources: dict) -> dict:
         return {"label": "Needs a look", "tone": "bad"}
     if any(item.get("tone") == "warn" for item in configured):
         return {"label": "Degraded", "tone": "warn"}
+    if side_down:
+        return {"label": "Needs a look", "tone": "warn"}
     return {"label": "All quiet", "tone": "ok"}
 
 
@@ -5143,7 +5147,7 @@ def self_test() -> None:
     assert cs["countries"] == [{"name": "DE", "count": 2}]
     assert cs["alerts"][0]["machine"] == "osiris"
     assert present_crowdsec(None, [], [], "csec.lan", cs_now)["headline"] == "0"
-    assert summarize({"opnsense": {"configured": True, "ok": True, "tone": "ok"}, "crowdsec": {"configured": True, "ok": False, "tone": "bad"}})["label"] == "All quiet"
+    assert summarize({"opnsense": {"configured": True, "ok": True, "tone": "ok"}, "crowdsec": {"configured": True, "ok": False, "tone": "bad"}}) == {"label": "Needs a look", "tone": "warn"}
     assert human_bytes(23991544709120).endswith("TB")
     assert human_uptime(90061) == "1d 1h"
     assert human_uptime("4 days, 04:00:45") == "4d 4h"
@@ -5724,7 +5728,7 @@ def self_test() -> None:
     assert empty_pi["configured"] is True and empty_pi["ok"] is True and empty_pi["tone"] == "idle"
     assert empty_pi["allow"] == [] and empty_pi["deny"] == [] and empty_pi["records"] == []
     assert summarize({"opnsense": quiet_fw, "pihole": empty_pi})["label"] == "All quiet"
-    assert summarize({"opnsense": quiet_fw, "pihole": down_card("DNS", "Pi-hole", "queries", "pi.hole", "Timed out")})["label"] == "All quiet"
+    assert summarize({"opnsense": quiet_fw, "pihole": down_card("DNS", "Pi-hole", "queries", "pi.hole", "Timed out")})["label"] == "Needs a look"
     parsed = pihole_from_v6(
         {"queries": {"total": 10, "blocked": 2, "percent_blocked": 20}},
         {"blocking": "enabled"},

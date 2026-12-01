@@ -14,7 +14,7 @@ Local Docker dashboard for UniFi, OPNsense, Pi-hole, and UNAS Pro. A background 
 - **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. A chassis about 560px wide draws the screen on the left, bays 1–3 across the top, the RJ45 and SFP+ ports at the top right, and bays 4–7 along the bottom. Healthy bays glow green. A port glows green only when the stored device-info snapshot says that interface is connected. Bay slots are stored with the snapshot.
 - **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, UNAS Pro, and Pi-hole connections. Pi-hole takes a base URL and either a v6 app password or a v5 API key.
 
-A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. UniFi's WAN health subsystem does not mark the UniFi card bad or raise the header when it is not ok or unknown. An offline UniFi device or an OPNsense gateway that is down still shows as Degraded, and a failed UniFi poll still shows as Needs a look. A Pi-hole that cannot be reached stays on the DNS page and does not change the header. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look. Light and Dark sit beside the clock. The choice is stored in `localStorage` as `hearth.theme`. Dark is the default.
+A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. UniFi's WAN health subsystem does not mark the UniFi card bad or raise the header when it is not ok or unknown. An offline UniFi device or an OPNsense gateway that is down still shows as Degraded, and a failed UniFi poll still shows as Needs a look. A Pi-hole or CrowdSec that cannot be reached turns an otherwise quiet header to a warning Needs a look, never Degraded. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look. Light and Dark sit beside the clock. The choice is stored in `localStorage` as `hearth.theme`. Dark is the default.
 
 ## Run
 
@@ -49,7 +49,7 @@ UNAS Pro needs `UNAS_URL` and `UNAS_API_KEY`, or `UNAS_USER` and `UNAS_PASSWORD`
 
 Pi-hole needs `PIHOLE_URL` and either `PIHOLE_PASSWORD` (v6 app password, tried first) or `PIHOLE_API_KEY` (v5, used when a key is set). Admin stores those in `data/hearth.json`. A field left out of the file falls back to `.env`.
 
-CrowdSec needs `CROWDSEC_URL` (the central Local API, for example `http://crowdsec.lan:8080`) and either `CROWDSEC_API_KEY` (a bouncer key, reads active decisions) or `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD` (a machine login, reads the last 24 hours of alerts). With both, the CrowdSec page shows local bans, the community blocklist count, alerts per hour, and a per-server breakdown from each alert's machine ID. CrowdSec being unreachable does not change the header.
+CrowdSec needs `CROWDSEC_URL` (the central Local API, for example `http://crowdsec.lan:8080`) and either `CROWDSEC_API_KEY` (a bouncer key, reads active decisions) or `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD` (a machine login, reads the last 24 hours of alerts). With both, the CrowdSec page shows local bans, the community blocklist count, alerts per hour, and a per-server breakdown from each alert's machine ID. CrowdSec being unreachable shows the warning Needs a look.
 
 Admin is not a login gate. Anyone who can open the published port can change the keys.
 
