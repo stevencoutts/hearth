@@ -342,16 +342,6 @@
     .sx-head h2 { margin: 0; padding: 0; border: 0; }
     .sx-head span { color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-family: ui-monospace, "SF Mono", Menlo, monospace; text-align: right; }
     .sx-head span b { color: var(--ink); font-weight: 560; }
-    .sx-gw { display: grid; gap: 8px; }
-    .sx-gwt { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--hair-soft); background: var(--wash); }
-    .sx-gwt .ov-dot { width: 9px; height: 9px; }
-    .sx-gwt .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
-    .sx-gwt .state { text-align: right; }
-    .sx-gwt .sub { grid-column: 2 / 4; color: var(--faint); font-size: 11px; }
-    .sx-gwt .ms { grid-column: 2 / 4; display: flex; align-items: center; gap: 10px; }
-    .sx-gwt .ms b { color: var(--cyan); font-size: 18px; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-    .sx-gwt .ms small { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
-    .sx-gwt .ms .nd-bar { flex: 1; margin: 0; }
     .sx-sys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
     .sx-roles { display: flex; height: 6px; margin-bottom: 12px; background: var(--wash); }
     .sx-roles i { display: block; min-width: 3px; }
@@ -1078,36 +1068,6 @@
       return el("div", { class: "sx-head" }, [el("h2", {}, [title]), right ? el("span", {}, right) : ""]);
     }
 
-    function sxGateways(src, host) {
-      const rows = group(src, "Gateways").rows || [];
-      const up = rows.filter((r) => r.tone === "ok").length;
-      const panel = el("section", { class: "panel" }, [sxHead("Gateways", rows.length ? [el("b", {}, [up + "/" + rows.length]), " up"] : null)]);
-      if (src.warning) panel.append(el("p", { class: "warning" }, [src.warning]));
-      if (!rows.length) panel.append(el("p", { class: "empty" }, ["No gateways reported"]));
-      const list = el("div", { class: "sx-gw" });
-      rows.forEach((row) => {
-        const ms = /([\d.]+)\s*ms/.exec(row.meta || "");
-        const loss = /([\d.]+)\s*%\s*loss/.exec(row.meta || "");
-        const tile = el("div", { class: "sx-gwt" }, [
-          el("i", { class: "ov-dot " + (row.tone || "idle") }),
-          el("span", { class: "nm" }, [row.name]),
-          el("span", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
-        ]);
-        if (ms) {
-          const val = parseFloat(ms[1]);
-          tile.append(el("div", { class: "ms" }, [
-            el("b", {}, [ms[1]]), el("small", {}, ["ms" + (loss ? " · " + loss[1] + "% loss" : "")]),
-            el("div", { class: "nd-bar" }, [el("em", { style: "width:" + Math.max(3, Math.min(100, (val / 150) * 100)) + "%" })]),
-          ]));
-        } else tile.append(el("span", { class: "sub" }, [row.meta || "no latency probe"]));
-        list.append(tile);
-      });
-      panel.append(list);
-      const chips = (src.details || []).filter((line) => !/^opnsense/i.test(line) && line !== host).map((line) => el("span", { class: "ov-chip" }, [line]));
-      if (chips.length) panel.append(el("div", { class: "sx-sys" }, chips));
-      return panel;
-    }
-
     function sxHa(src) {
       const rows = group(src, "High availability").rows || [];
       const panel = el("section", { class: "panel" });
@@ -1194,7 +1154,7 @@
       const meters = el("div", { class: "meters" });
       meters.append(firewallThroughput(charts));
       board.append(meters);
-      const top = el("div", { class: "sections sx-two" }, [sxGateways(src, src.host), sxHa(src)]);
+      const top = el("div", { class: "sections sx-one" }, [sxHa(src)]);
       board.append(top, sxInterfaces(src, charts));
       const logRows = group(src, "Firewall log").rows;
       const sections = el("div", { class: "sections sx-one" });
