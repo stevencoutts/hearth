@@ -251,9 +251,12 @@
     .st-board .chassis svg { width: 100%; height: auto; }
     .st-card .nd-top .node-name { font-size: 20px; }
     .st-bar { margin-top: 14px; height: 10px; }
-    .st-drives { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+    .st-drives { display: grid; gap: 10px; }
+    .st-row3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .st-row4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    @media (max-width: 1100px) { .st-row3, .st-row4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .st-drive .nd-top .node-name { font-size: 12px; letter-spacing: 0.04em; color: var(--muted); }
-    .st-drive.empty { display: grid; align-content: center; gap: 4px; min-height: 120px; opacity: 0.6; border-style: dashed; }
+    .st-drive.empty { display: grid; align-content: center; gap: 4px; min-height: 96px; opacity: 0.6; border-style: dashed; }
     .st-empty { align-items: center; gap: 8px; }
     .st-empty .nd-gl { margin: 0 6px 0 0; }
     .st-slot { color: var(--faint); font-size: 28px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
@@ -2819,11 +2822,10 @@
       ]);
       board.append(el("div", { class: "dns-hero" }, [poolCard, chassisPanel(src)]));
       // drives, including empty bays
-      const slots = [];
-      const empty = [];
-      for (let i = 1; i <= 7; i++) (bays.get(i) ? slots : empty).push(bays.get(i) ? stDrive(bays.get(i), i) : i);
-      board.append(el("div", { class: "st-drives" }, slots));
-      if (empty.length) board.append(el("div", { class: "ov-chips st-empty" }, [el("span", { class: "nd-gl" }, ["Empty bays"])].concat(empty.map((i) => el("span", { class: "ov-chip" }, ["Bay " + i])))));
+      // same order as the chassis: bays 1 to 3, then 4 to 7
+      const card = (i) => stDrive(bays.get(i), i);
+      board.append(el("div", { class: "st-drives st-row3" }, [1, 2, 3].map(card)));
+      board.append(el("div", { class: "st-drives st-row4" }, [4, 5, 6, 7].map(card)));
       return board;
     }
 
