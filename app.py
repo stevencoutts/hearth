@@ -1933,7 +1933,7 @@ def remember_firewall(cpu, mem, payload, gateways=None) -> dict:
     return firewall_charts(HISTORY, gateways)
 
 
-def switch_throughput(history: list[dict], bucket: str = "switches") -> dict | None:
+def switch_throughput(history: list[dict], bucket: str = "switches", total: bool = False) -> dict | None:
     if not history:
         return None
     latest = {
@@ -1962,13 +1962,33 @@ def switch_throughput(history: list[dict], bucket: str = "switches") -> dict | N
                 }
             )
         adapted.append({"t": sample["t"], "ifaces": ifaces})
+    name, device = None, None
+    if total:
+        # ponytail: sums every switch, so traffic crossing an uplink counts at both ends
+        for sample in adapted:
+            parts = sample["ifaces"]
+            if len(parts) < len(latest) or any(i["rx"] is None or i["tx"] is None for i in parts):
+                sample["ifaces"] = []
+                continue
+            sample["ifaces"] = [{"id": "total", "name": "Network", "device": "", "physical": True,
+                                 "rx": sum(i["rx"] for i in parts), "tx": sum(i["tx"] for i in parts)}]
+        name, device = "All switches", str(len(latest)) + " switches"
     chosen = choose_iface(adapted)
     if not chosen:
         return None
     incoming, outgoing = throughput_series(adapted, chosen)
+    if total:
+        # ponytail: UniFi refreshes switch counters every few polls, so raw rates alternate 0 and spike
+        def smooth(series):
+            out = []
+            for i in range(len(series)):
+                win = [v for v in series[max(0, i - 2): i + 1] if v is not None]
+                out.append(sum(win) / len(win) if win else None)
+            return out
+        incoming, outgoing = smooth(incoming), smooth(outgoing)
     return {
-        "name": chosen["name"],
-        "device": chosen["device"],
+        "name": name or chosen["name"],
+        "device": device or chosen["device"],
         "in": incoming,
         "out": outgoing,
         "in_text": rate_text(latest_number(incoming)),
@@ -1985,7 +2005,7 @@ def with_switch_history(presented: dict) -> dict:
         push_sample(SWITCH_HISTORY, {"t": time.time(), "switches": counters})
     cleaned = dict(graph)
     cleaned.pop("counters", None)
-    cleaned["throughput"] = switch_throughput(SWITCH_HISTORY) if counters else None
+    cleaned["throughput"] = switch_throughput(SWITCH_HISTORY, total=True) if counters else None
     presented["switching"] = cleaned
     return presented
 
@@ -5406,12 +5426,20 @@ def self_test() -> None:
     assert busy_ap["in"] == [None, 500]
     assert busy_ap["out"] == [None, 100]
     assert switch_throughput([{"t": 1.0, "aps": []}], "aps") is None
+    summed = switch_throughput([
+        {"t": 0.0, "switches": [{"id": "a", "name": "A", "rx": 0.0, "tx": 0.0}, {"id": "b", "name": "B", "rx": 0.0, "tx": 0.0}]},
+        {"t": 10.0, "switches": [{"id": "a", "name": "A", "rx": 100.0, "tx": 50.0}, {"id": "b", "name": "B", "rx": 400.0, "tx": 50.0}]},
+    ], total=True)
+    assert summed["name"] == "All switches"
+    assert summed["in"] == [None, 50]
+    assert summed["out"] == [None, 10]
+    assert len(summed["in"]) == 2
     port_only = switching_graph([{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"up": True, "rx_bytes": 100, "tx_bytes": 40}, {"up": False, "rx_bytes": 5, "tx_bytes": 5}]}])
     assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0}]
     SWITCH_HISTORY.clear()
     recorded = with_switch_history(wan_down)
     assert "counters" not in recorded["switching"]
-    assert recorded["switching"]["throughput"]["name"] == "Rack"
+    assert recorded["switching"]["throughput"]["name"] == "All switches"
     assert recorded["switching"]["throughput"]["in"] == [None]
     SWITCH_HISTORY.clear()
     off = present_dns({}, {"dnsmasq": {"enabled": "0"}}, {}, {}, {}, {}, {}, "fw.lan")

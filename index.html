@@ -1417,7 +1417,7 @@
       if (sw.ports) kids.push(el("span", { class: "nd-stat" }, ["Ports up", el("b", {}, [sw.ports_up + "/" + sw.ports])]));
       if (typeof sw.clients === "number") kids.push(el("span", { class: "nd-stat" }, ["Clients", el("b", {}, [String(sw.clients)])]));
       const t = sw.throughput;
-      if (t && t.name) kids.push(el("span", { class: "nd-stat" }, ["Busiest", el("b", {}, [t.name]), el("b", { class: "sw-rate" }, ["↓ " + (t.in_text || "–") + "  ↑ " + (t.out_text || "–")])]));
+      if (t && t.name) kids.push(el("span", { class: "nd-stat" }, ["Total", el("b", { class: "sw-rate" }, ["↓ " + (t.in_text || "–") + "  ↑ " + (t.out_text || "–")])]));
       return el("div", { class: "nd-strip" }, kids);
     }
 
@@ -1462,7 +1462,7 @@
       else board.append(fillPanel("Switches", rows, "No UniFi switches reported"));
       if (sw.throughput) {
         const card = throughputCard(sw.throughput, { wide: true });
-        const note = el("p", { class: "host" }, ["Busiest switch, from byte counters"]);
+        const note = el("p", { class: "host" }, ["Summed over every switch, from byte counters. Traffic crossing an uplink counts at both ends."]);
         const legend = card.querySelector(".legend");
         if (legend) card.insertBefore(note, legend);
         board.append(el("div", { class: "firewall-throughput" }, [card]));
