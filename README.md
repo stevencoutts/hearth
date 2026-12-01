@@ -2,10 +2,11 @@
 
 Local Docker dashboard for UniFi, OPNsense, Pi-hole, and UNAS Pro. A background poll talks to those consoles. The status pages only read PostgreSQL. Admin writes connection settings on this host, not in the database. DNS writes go to the firewall or to Pi-hole, then the poller refreshes.
 
-`/` redirects to `/security`. The page calls `/api/status` every 15 seconds. The poller uses the same interval and does not run faster.
+`/` is the overview, and `/overview` is the same page. The other routes stay: `/security`, `/switching`, `/wireless`, `/dns`, `/storage`, `/admin`. Each page calls `/api/status` every 15 seconds. The poller uses the same interval and does not run faster.
 
 ## Pages
 
+- **Overview** (`/` and `/overview`) — a compact board of the managed systems. Each block opens its page. Security shows each firewall’s hostname, MASTER/BACKUP, and a few live readings. Switching shows how many UniFi switches are online. Wireless shows access points, clients, and the four experience counts. DNS shows dnsmasq leases, host records, and reservations, plus Pi-hole blocking and blocked percent when Pi-hole is configured. Storage shows pool use and a small chassis. No credentials stays “not set”. A failed poll marks that block only.
 - **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table. Gateway delay, interfaces, high availability, and the live firewall log follow.
 - **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
 - **Wireless** (`/wireless`) — UniFi wireless client count, then a full-width Network experience chart (bars about 96px tall) of every wireless client that reported a signal. Access-point rows stay the same height and show a small Ubiquiti CDN photo when the model is U7PG2 (UAP-AC-Pro) or UAL6 (U6 Lite). Clicking a row opens that snapshot: firmware, radios, uplink, and clients. Restart is the only action; this controller's device API accepts only RESTART.

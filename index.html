@@ -237,6 +237,51 @@
     .ports { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
     .ports i { width: 7px; height: 16px; background: var(--port-idle); }
     .ports i.on { background: var(--cyan); }
+    .overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+    .ov-security { grid-column: 1 / -1; }
+    a.ov { display: block; text-decoration: none; color: inherit; cursor: pointer; }
+    a.ov:hover { background: var(--hover); }
+    a.ov:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
+    .ov.caution { border-color: var(--caution); }
+    .ov-fws { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+    .ov-fws.one { grid-template-columns: minmax(0, 420px); }
+    .ov-fw { min-width: 0; padding: 8px 10px; border: 1px solid var(--hair); background: var(--node); }
+    .ov-fw.caution { border-color: var(--caution); }
+    .ov-host { margin: 0; font-size: 15px; font-weight: 560; overflow-wrap: anywhere; }
+    .ov-role { margin: 4px 0 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .ov-role.ok { color: var(--cyan); }
+    .ov-role.warn { color: var(--warn); }
+    .ov-role.bad { color: var(--bad); }
+    .ov-role.idle { color: var(--idle); }
+    .ov-read { margin: 6px 0 0; color: var(--ice); font-size: 12px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .ov-pair { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: flex-end; }
+    .ov-num { margin: 0; font-size: 22px; line-height: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--cyan); }
+    .ov-num.warn { color: var(--warn); }
+    .ov-num.bad { color: var(--bad); }
+    .ov-num.idle { color: var(--idle); }
+    .ov-ticks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+    .ov-ticks i { width: 16px; height: 7px; background: var(--port-idle); }
+    .ov-ticks i.on { background: var(--cyan); }
+    .ov-ticks i.warn { background: var(--warn); }
+    .ov-ticks i.bad { background: var(--bad); }
+    .ov-bar { display: flex; height: 8px; margin-top: 8px; background: var(--wash); }
+    .ov-bar i { display: block; min-width: 3px; }
+    .ov-bar .excellent { background: var(--cyan); }
+    .ov-bar .good { background: var(--ice); }
+    .ov-bar .fair { background: var(--warn); }
+    .ov-bar .poor { background: var(--bad); }
+    .ov-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; }
+    .ov-key span { color: var(--muted); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .ov-key b { color: var(--ink); font-weight: 560; letter-spacing: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; margin-right: 0.35em; }
+    .ov-key .excellent b { color: var(--cyan); }
+    .ov-key .good b { color: var(--ice); }
+    .ov-key .fair b { color: var(--warn); }
+    .ov-key .poor b { color: var(--bad); }
+    .ov-line { margin: 0; color: var(--ink); }
+    .ov-dash { margin: 6px 0 0; color: var(--faint); letter-spacing: 0.06em; }
+    .ov-storage { justify-self: start; width: min(100%, 308px); }
+    .ov-chassis { width: 100%; max-width: 280px; margin-top: 8px; }
+    .ov-chassis svg { width: 100%; height: auto; display: block; }
     .port-block { padding: 8px 0; border-top: 1px solid var(--hair-soft); }
     .ap-block { padding: 8px 0 2px; border-top: 1px solid var(--hair-soft); }
     .ap-block:first-child { border-top: 0; padding-top: 0; }
@@ -305,6 +350,8 @@
       .topology .topo { height: 420px; flex: none; }
       .column { overflow: visible; }
       .column .rows { overflow: visible; }
+      .overview { grid-template-columns: 1fr; }
+      .ov-fws, .ov-fws.one { grid-template-columns: 1fr; }
     }
   </style>
   <script>
@@ -341,6 +388,7 @@
     </script>
     <div class="body">
       <nav>
+        <a href="/overview">Overview</a>
         <a href="/security">Security</a>
         <a href="/switching">Switching</a>
         <a href="/wireless">Wireless</a>
@@ -378,8 +426,7 @@
 
     function redraw() {
       if (!statusData || location.pathname === "/admin") return;
-      const draw = PAGES[location.pathname] || renderSecurity;
-      page.replaceChildren(draw(statusData));
+      page.replaceChildren(activeDraw()(statusData));
       restoreApFilter();
     }
 
@@ -400,9 +447,16 @@
       ago.textContent = seconds < 5 ? "updated just now" : seconds < 60 ? "updated " + seconds + "s ago" : "updated " + Math.round(seconds / 60) + "m ago";
     }
 
+    function pageName() {
+      const path = location.pathname;
+      if (path === "/" || path === "/index.html") return "/overview";
+      return path;
+    }
+
     function markNav() {
+      const current = pageName();
       document.querySelectorAll("nav a").forEach((link) => {
-        const on = link.getAttribute("href") === location.pathname;
+        const on = link.getAttribute("href") === current;
         link.classList.toggle("on", on);
         if (on) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
@@ -2072,7 +2126,259 @@
       return wrap;
     }
 
+    function countWord(value, one, many) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return "– " + many;
+      return num + " " + (num === 1 ? one : many);
+    }
+
+    function percentText(value) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return "—";
+      return (num % 1 === 0 ? String(Math.round(num)) : String(num)) + "%";
+    }
+
+    function quietBlock(href, title, src, extra) {
+      const failed = !!(src && src.configured && !src.ok);
+      const kids = [
+        el("h2", {}, [title]),
+        el("p", { class: "state " + toneOf(src) }, [(src && src.status_label) || "Not set"]),
+      ];
+      if (src && src.host) kids.push(el("p", { class: "host" }, [src.host]));
+      if (failed && src.hint) kids.push(el("p", { class: "hint" }, [src.hint]));
+      const klass = "panel ov" + (extra ? " " + extra : "") + (failed ? " caution" : "");
+      return el("a", { class: klass, href }, kids);
+    }
+
+    function figureValue(src, label) {
+      const item = (src.figures || []).find((fig) => fig && fig.label === label);
+      if (!item || item.value == null || item.value === "—" || item.value === "–") return "";
+      return String(item.value);
+    }
+
+    function firewallReadings(node) {
+      const bits = [];
+      if (node.cpu) bits.push("CPU " + node.cpu);
+      if (node.memory) bits.push("Mem " + node.memory);
+      if (node.states) bits.push(node.states + (node.states_unit ? " " + node.states_unit : ""));
+      else if (node.gateways) bits.push("Gateways " + node.gateways + (node.gateways_unit ? " " + node.gateways_unit : ""));
+      return bits.join(" · ");
+    }
+
+    function firewallNodes(src) {
+      const nodes = Array.isArray(src.nodes) ? src.nodes.filter((node) => node && typeof node === "object") : [];
+      if (nodes.length) return nodes;
+      const states = figureValue(src, "States");
+      return [{
+        name: src.host || "Firewall",
+        role: "",
+        role_tone: "idle",
+        cpu: figureValue(src, "CPU"),
+        memory: figureValue(src, "Memory"),
+        states,
+        states_unit: states ? "states" : "",
+        gateways: figureValue(src, "Gateways"),
+        gateways_unit: "",
+        ok: true,
+      }];
+    }
+
+    function firewallCard(node) {
+      const kids = [el("p", { class: "ov-host" }, [node.name || node.address || "Firewall"])];
+      if (node.role) kids.push(el("p", { class: "ov-role " + (node.role_tone || "ok") }, [node.role]));
+      if (!node.ok) {
+        kids.push(el("p", { class: "hint" }, [node.hint || "No answer"]));
+        return el("div", { class: "ov-fw caution" }, kids);
+      }
+      const reading = firewallReadings(node);
+      if (reading) kids.push(el("p", { class: "ov-read" }, [reading]));
+      return el("div", { class: "ov-fw" }, kids);
+    }
+
+    function renderOverviewSecurity(src) {
+      if (!src || !src.configured || !src.ok) return quietBlock("/security", "Security", src || {}, "ov-security");
+      const nodes = firewallNodes(src);
+      return el("a", { class: "panel ov ov-security", href: "/security" }, [
+        el("h2", {}, ["Security"]),
+        el("div", { class: "ov-fws" + (nodes.length === 1 ? " one" : "") }, nodes.map(firewallCard)),
+      ]);
+    }
+
+    function renderOverviewSwitching(src) {
+      if (!src || !src.configured || !src.ok) return quietBlock("/switching", "Switching", src || {});
+      const sw = src.switching || {};
+      const rows = sw.rows || group(src, "Switches").rows || [];
+      const online = rows.filter((row) => row.tone === "ok").length;
+      const tone = rows.length ? (sw.tone || "idle") : "idle";
+      const kids = [
+        el("h2", {}, ["Switching"]),
+        el("div", { class: "ov-stat" }, [
+          el("p", { class: "ov-num " + tone }, [rows.length ? String(online) + "/" + String(rows.length) : "0"]),
+          el("p", { class: "unit" }, ["switches online"]),
+        ]),
+      ];
+      if (rows.length) {
+        const ticks = el("div", {
+          class: "ov-ticks",
+          role: "img",
+          "aria-label": online + " of " + rows.length + (rows.length === 1 ? " switch online" : " switches online"),
+        });
+        rows.forEach((row) => ticks.append(el("i", { class: row.tone === "ok" ? "on" : (row.tone || "idle") })));
+        kids.push(ticks);
+      }
+      return el("a", { class: "panel ov", href: "/switching" }, kids);
+    }
+
+    function experienceLatest(experience) {
+      if (!experience || typeof experience !== "object") return null;
+      const keys = ["excellent", "good", "fair", "poor"];
+      const counts = {};
+      let seen = false;
+      keys.forEach((key) => {
+        if (!Object.prototype.hasOwnProperty.call(experience, key)) return;
+        seen = true;
+        const value = experience[key];
+        if (Array.isArray(value)) {
+          const last = value.length ? Number(value[value.length - 1]) : 0;
+          counts[key] = Number.isFinite(last) ? last : 0;
+        } else {
+          const num = Number(value);
+          counts[key] = Number.isFinite(num) ? num : 0;
+        }
+      });
+      if (!seen) return null;
+      keys.forEach((key) => {
+        if (counts[key] == null) counts[key] = 0;
+      });
+      return counts;
+    }
+
+    function experienceBar(counts) {
+      const keys = ["excellent", "good", "fair", "poor"];
+      const names = { excellent: "Excellent", good: "Good", fair: "Fair", poor: "Poor" };
+      const total = keys.reduce((sum, key) => sum + counts[key], 0);
+      const bar = el("div", {
+        class: "ov-bar",
+        role: "img",
+        "aria-label": keys.map((key) => names[key] + " " + counts[key]).join(", "),
+      });
+      if (total > 0) {
+        keys.forEach((key) => {
+          if (!counts[key]) return;
+          bar.append(el("i", { class: key, style: "flex:" + counts[key] }));
+        });
+      }
+      return bar;
+    }
+
+    function renderOverviewWireless(src) {
+      if (!src || !src.configured || !src.ok) return quietBlock("/wireless", "Wireless", src || {});
+      const wl = src.wireless || {};
+      const tone = wl.tone || "idle";
+      const total = typeof wl.aps === "number" ? wl.aps : 0;
+      const online = typeof wl.online === "number" ? wl.online : 0;
+      const clients = wl.clients == null ? "–" : String(wl.clients);
+      const unit = !wl.clients_unit || wl.clients_unit === "wireless" ? "clients" : wl.clients_unit;
+      const counts = experienceLatest(wl.experience);
+      const kids = [
+        el("h2", {}, ["Wireless"]),
+        el("div", { class: "ov-pair" }, [
+          el("div", { class: "ov-stat" }, [
+            el("p", { class: "ov-num " + (total ? tone : "idle") }, [total ? String(online) + "/" + String(total) : "0"]),
+            el("p", { class: "unit" }, ["access points"]),
+          ]),
+          el("div", { class: "ov-stat" }, [
+            el("p", { class: "ov-num" }, [clients]),
+            el("p", { class: "unit" }, [unit]),
+          ]),
+        ]),
+      ];
+      if (counts) {
+        kids.push(experienceBar(counts));
+        const key = el("div", { class: "ov-key" });
+        [["excellent", "Excellent"], ["good", "Good"], ["fair", "Fair"], ["poor", "Poor"]].forEach((item) => {
+          key.append(el("span", { class: item[0] }, [el("b", {}, [String(counts[item[0]])]), item[1]]));
+        });
+        kids.push(key);
+      } else kids.push(el("p", { class: "ov-dash" }, ["No signal reported"]));
+      return el("a", { class: "panel ov", href: "/wireless" }, kids);
+    }
+
+    function dnsLine(src) {
+      if (!src.configured) return el("p", { class: "ov-line" }, [el("span", { class: "state idle" }, ["Not set"])]);
+      if (!src.ok) return el("p", { class: "ov-line" }, [el("span", { class: "state " + (src.tone || "bad") }, [src.status_label || "Unreachable"])]);
+      if (!src.manage) return el("p", { class: "ov-line" }, [el("span", { class: "state idle" }, [src.headline === "Off" ? "Off" : (src.status_label || "Off")])]);
+      const counts = src.counts || {};
+      return el("p", { class: "ov-line" }, [
+        countWord(counts.leases, "lease", "leases") + " · " +
+        countWord(counts.records, "host record", "host records") + " · " +
+        countWord(counts.reservations, "reservation", "reservations"),
+      ]);
+    }
+
+    function piholeLine(src) {
+      if (!src || !src.configured) return el("p", { class: "ov-dash" }, ["Pi-hole —"]);
+      if (!src.ok) {
+        return el("p", { class: "ov-line" }, [
+          "Pi-hole ",
+          el("span", { class: "state " + (src.tone || "bad") }, [src.status_label || "Unreachable"]),
+        ]);
+      }
+      if (src.blocking == null && src.percent == null) {
+        return el("p", { class: "ov-line" }, [
+          "Pi-hole ",
+          el("span", { class: "state idle" }, [src.status_label || "—"]),
+        ]);
+      }
+      const blocking = src.blocking == null ? "—" : (src.blocking ? "on" : "off");
+      return el("p", { class: "ov-line" }, [
+        "Pi-hole blocking ",
+        el("span", { class: "state " + (src.blocking ? "ok" : "idle") }, [blocking]),
+        " · " + percentText(src.percent) + " blocked",
+      ]);
+    }
+
+    function renderOverviewDns(data) {
+      const dns = (data.sources && data.sources.dns) || {};
+      const pihole = (data.sources && data.sources.pihole) || {};
+      const failed = !!(dns.configured && !dns.ok);
+      return el("a", { class: "panel ov" + (failed ? " caution" : ""), href: "/dns" }, [
+        el("h2", {}, ["DNS & DHCP"]),
+        dnsLine(dns),
+        piholeLine(pihole),
+      ]);
+    }
+
+    function renderOverviewStorage(src) {
+      if (!src || !src.configured || !src.ok) return quietBlock("/storage", "Storage", src || {}, "ov-storage");
+      return el("a", { class: "panel ov ov-storage", href: "/storage" }, [
+        el("h2", {}, ["Storage"]),
+        el("p", { class: "ov-num " + (src.tone || "ok") }, [src.headline || "–"]),
+        src.unit ? el("p", { class: "unit" }, [src.unit]) : "",
+        el("div", { class: "ov-chassis" }, [chassisSvg(src)]),
+      ]);
+    }
+
+    function renderOverview(data) {
+      const sources = data.sources || {};
+      return el("div", { class: "overview" }, [
+        renderOverviewSecurity(sources.opnsense || {}),
+        renderOverviewSwitching(sources.unifi || {}),
+        renderOverviewWireless(sources.unifi || {}),
+        renderOverviewDns(data),
+        renderOverviewStorage(sources.unas || {}),
+      ]);
+    }
+
+    function activeDraw() {
+      const path = location.pathname;
+      if (path === "/" || path === "/index.html" || path === "/overview") return renderOverview;
+      return PAGES[path] || renderSecurity;
+    }
+
     const PAGES = {
+      "/": renderOverview,
+      "/overview": renderOverview,
       "/security": renderSecurity,
       "/switching": renderSwitching,
       "/wireless": renderWireless,
@@ -2193,8 +2499,7 @@
         return;
       }
       adminReady = false;
-      const draw = PAGES[location.pathname] || renderSecurity;
-      page.replaceChildren(draw(data));
+      page.replaceChildren(activeDraw()(data));
       restoreApFilter();
       tickClock();
     }
