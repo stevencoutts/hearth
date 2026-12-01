@@ -1404,6 +1404,16 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
         for c in clients
         if isinstance(c, dict) and norm_mac(c.get("sw_mac")) and port_text(c.get("sw_port"))
     ]
+    # custom port names ("FW - Outside - Pri") say more than the client on the port
+    for device in devices:
+        if not isinstance(device, dict) or device_kind(device) != "switch":
+            continue
+        for entry in port_entries(device):
+            name, idx = str(entry.get("name") or "").strip(), port_text(entry.get("port_idx"))
+            if name and idx and not re.fullmatch(r"(?i)port\s*\d+|sfp\+?\s*\d+|disabled", name):
+                key = device_id(device)
+                graph["attachments"] = [a for a in graph["attachments"] if not (a["sw"] == key and a["port"] == idx)]
+                graph["attachments"].append({"name": name, "ip": "", "sw": key, "port": idx})
     access_points = []
     for item in devices:
         if not isinstance(item, dict) or device_kind(item) != "ap":

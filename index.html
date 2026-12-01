@@ -1345,7 +1345,8 @@
           }));
         }
         const bits = [];
-        if (edge.text != null) bits.push(edge.text);
+        if (Array.isArray(edge.text)) bits.push(...edge.text);
+        else if (edge.text != null) bits.push(edge.text);
         if (edge.text == null && edge.via === "last_uplink") bits.push("last");
         if (edge.text == null && edge.port) bits.push("port " + edge.port);
         if (edge.text == null && typeof edge.speed === "number") bits.push(edge.speed >= 1000 ? edge.speed / 1000 + " Gb/s" : edge.speed + " Mb/s");
@@ -1358,13 +1359,15 @@
           const ends = (edge.far_members && edge.far_members.length ? edge.far_members.join("+") : edge.port || "?") + " ↔ " + (edge.members && edge.members.length ? edge.members.join("+") : "?");
           parts.push(svg("text", { x: (lx + w / 2 + 8).toFixed(1), y: (mid + 1.5).toFixed(1), fill: "var(--muted)", "font-size": 10 }, ["ports " + ends + (bits.length ? " · " + bits.filter((b) => !/^port /.test(b)).join(" · ") : "")]));
         } else if (bits.length) {
-          parts.push(svg("text", {
-            x: lx.toFixed(1),
-            y: (mid - 6).toFixed(1),
+          const stack = Array.isArray(edge.text);
+          (stack ? bits : [bits.join(" · ")]).forEach((line, li, all) => parts.push(svg("text", {
+            x: (stack ? lx - 8 : lx).toFixed(1),
+            y: (stack ? mid - 4 + (li - (all.length - 1) / 2) * 12 : mid - 6).toFixed(1),
             fill: "var(--muted)",
             "font-size": 10,
-            "text-anchor": "middle",
-          }, [bits.join(" · ")]));
+            "text-anchor": stack ? "end" : "middle",
+            stroke: "var(--node)", "stroke-width": 4, "paint-order": "stroke",
+          }, [line])));
         }
       });
       nodes.forEach((node) => {
@@ -1431,7 +1434,7 @@
         const y2 = pad + to.y;
         const mid = (y1 + y2) / 2;
         parts.push(svg("path", Object.assign({ d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1) }, dash)));
-        parts.push(svg("text", { x: (x1 + (x2 - x1) * 0.22 + 4).toFixed(1), y: (y1 + (y2 - y1) * 0.2).toFixed(1), fill: "var(--muted)", "font-size": 10, "text-anchor": "start", stroke: "var(--node)", "stroke-width": 4, "paint-order": "stroke" }, [link.text]));
+        [].concat(link.text).forEach((line, li) => parts.push(svg("text", { x: (x1 + (x2 - x1) * 0.22 + 6).toFixed(1), y: (y1 + (y2 - y1) * 0.2 + li * 12).toFixed(1), fill: "var(--muted)", "font-size": 10, "text-anchor": "start", stroke: "var(--node)", "stroke-width": 4, "paint-order": "stroke" }, [line])));
       });
       const zoom = 1.45;
       return svg("svg", {
@@ -1514,22 +1517,29 @@
       const orphans = (sw.nodes || []).filter((n) => n.kind === "switch" && /upstream not listed/.test(n.uplink_note || ""));
       const orphanIds = new Set(orphans.map((n) => n.id));
       orphans.forEach((n) => edges.push({ from: primary.id, to: n.id, speed: speedOf(n), text: gbs(speedOf(n)) }));
-      // wired clients named like the firewall, or at its HA address, show which switch ports it uses
+      // ports and wired clients named like the firewall ("FW - Outside - Pri") show which switch ports it uses
       fws.forEach((f) => {
-        const short = squash(String(f.name).split(".")[0]);
+        const short = String(f.name).split(".")[0];
+        const words = (t) => String(t || "").split(/[\s\-_]+/).filter(Boolean);
+        const tag = words(short).pop().toLowerCase();
         const addr = f.src.address || "";
         const byTarget = new Map();
         attach.forEach((a) => {
-          if ((short && squash(a.name).startsWith(short)) || (addr && a.ip === addr)) {
-            if (!byTarget.has(a.sw)) byTarget.set(a.sw, []);
-            byTarget.get(a.sw).push(a.port);
+          const w = words(a.name).map((x) => x.toLowerCase());
+          if ((tag && w.includes(tag) && w.includes("fw")) || (addr && a.ip === addr)) {
+            const iface = words(a.name).filter((x) => !["fw", tag].includes(x.toLowerCase())).join(" ");
+            const list = byTarget.get(a.sw) || [];
+            const line = "port " + a.port + (iface ? " " + iface : "");
+            if (!list.some((l) => l.startsWith("port " + a.port + " ") || l === "port " + a.port)) list.push(line);
+            else if (iface) list[list.findIndex((l) => l.startsWith("port " + a.port))] = line;
+            byTarget.set(a.sw, list);
           }
         });
-        byTarget.forEach((ports, sw_id) => {
+        byTarget.forEach((lines, sw_id) => {
+          lines.sort((x, y) => parseInt(x.slice(5), 10) - parseInt(y.slice(5), 10));
           const tree = edges.find((e) => e.from === f.id && e.to === sw_id);
-          const label = "port" + (ports.length > 1 ? "s " : " ") + ports.join(", ");
-          if (tree) tree.text = [tree.text, "also " + label].filter(Boolean).join(" · ");
-          else links.push({ from: f.id, to: sw_id, text: label });
+          if (tree) tree.text = lines.concat(tree.text ? [tree.text] : []);
+          else links.push({ from: f.id, to: sw_id, text: lines });
         });
       });
       if (fws.length > 1) links.push({ from: primary.id, to: fws.find((f) => f !== primary).id, ha: true, text: "HA" });
