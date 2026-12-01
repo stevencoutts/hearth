@@ -237,14 +237,12 @@
     .ports { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
     .ports i { width: 7px; height: 16px; background: var(--port-idle); }
     .ports i.on { background: var(--cyan); }
-    .overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
-    .ov-security { grid-column: 1 / -1; }
-    a.ov { display: block; text-decoration: none; color: inherit; cursor: pointer; }
+    .overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 230px; gap: 10px; }
+    a.ov { display: block; min-width: 0; height: 100%; text-decoration: none; color: inherit; cursor: pointer; }
     a.ov:hover { background: var(--hover); }
     a.ov:focus-visible { outline: 1px solid var(--cyan); outline-offset: -1px; }
     .ov.caution { border-color: var(--caution); }
-    .ov-fws { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
-    .ov-fws.one { grid-template-columns: minmax(0, 420px); }
+    .ov-fws, .ov-fws.one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .ov-fw { min-width: 0; padding: 8px 10px; border: 1px solid var(--hair); background: var(--node); }
     .ov-fw.caution { border-color: var(--caution); }
     .ov-host { margin: 0; font-size: 15px; font-weight: 560; overflow-wrap: anywhere; }
@@ -279,8 +277,7 @@
     .ov-key .poor b { color: var(--bad); }
     .ov-line { margin: 0; color: var(--ink); }
     .ov-dash { margin: 6px 0 0; color: var(--faint); letter-spacing: 0.06em; }
-    .ov-storage { justify-self: start; width: min(100%, 308px); }
-    .ov-chassis { width: 100%; max-width: 280px; margin-top: 8px; }
+    .ov-chassis { width: 100%; max-width: 260px; margin-top: 8px; }
     .ov-chassis svg { width: 100%; height: auto; display: block; }
     .port-block { padding: 8px 0; border-top: 1px solid var(--hair-soft); }
     .ap-block { padding: 8px 0 2px; border-top: 1px solid var(--hair-soft); }
@@ -352,6 +349,9 @@
       .column .rows { overflow: visible; }
       .overview { grid-template-columns: 1fr; }
       .ov-fws, .ov-fws.one { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 420px) {
+      .overview { grid-auto-rows: 264px; }
     }
   </style>
   <script>
