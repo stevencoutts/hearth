@@ -245,6 +245,26 @@
     .dns-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
     .dns-three > .wide { grid-column: 1 / -1; }
     @media (max-width: 1100px) { .dns-hero, .dns-three { grid-template-columns: 1fr; } }
+    .st-board { flex: none; min-height: auto; }
+    .st-board > * { flex-shrink: 0; }
+    .st-board .chassis { width: auto; display: flex; flex-direction: column; justify-content: center; }
+    .st-board .chassis svg { width: 100%; height: auto; }
+    .st-card .nd-top .node-name { font-size: 20px; }
+    .st-bar { margin-top: 14px; height: 10px; }
+    .st-drives { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+    .st-drive .nd-top .node-name { font-size: 12px; letter-spacing: 0.04em; color: var(--muted); }
+    .st-drive.empty { display: grid; align-content: center; gap: 4px; min-height: 120px; opacity: 0.6; border-style: dashed; }
+    .st-empty { align-items: center; gap: 8px; }
+    .st-empty .nd-gl { margin: 0 6px 0 0; }
+    .st-slot { color: var(--faint); font-size: 28px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .st-temp { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; gap: 14px; align-items: center; margin-top: 16px; color: var(--cyan); }
+    .st-temp.warn { color: var(--warn); }
+    .st-temp.bad { color: var(--bad); }
+    .st-temp.idle { color: var(--idle); }
+    .st-temp b { font-size: 30px; font-weight: 500; line-height: 1; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .st-temp small { color: var(--muted); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .st-temp .ov-m-track { height: 8px; }
+    .st-temp .ov-m-track i { background: linear-gradient(90deg, rgba(62, 224, 240, 0.25), currentColor); box-shadow: 0 0 8px currentColor; }
     .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
@@ -2721,19 +2741,90 @@
       ]);
     }
 
+    function stStat(src, prefix) {
+      return (src.stats || []).find((x) => x && String(x.label).toLowerCase().startsWith(prefix));
+    }
+
+    function stDrive(bay, slot) {
+      if (!bay) {
+        return el("article", { class: "panel st-drive empty" }, [
+          el("div", { class: "st-slot" }, [String(slot)]),
+          el("p", { class: "nm" }, ["Empty bay"]),
+          el("p", { class: "meta" }, ["No drive installed"]),
+        ]);
+      }
+      const t = parseFloat(String(bay.temp || ""));
+      const heat = Number.isFinite(t) ? Math.max(4, Math.min(100, ((t - 20) / 50) * 100)) : 0;
+      const heatTone = !Number.isFinite(t) ? "idle" : t >= 55 ? "bad" : t >= 45 ? "warn" : "ok";
+      const tone = bay.tone || "idle";
+      return el("article", { class: "panel node st-drive" + (tone === "bad" ? " caution" : "") }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, ["Bay " + slot]), el("p", { class: "node-name" }, [String(bay.model || "Drive").replace(/\s+/g, " ").trim()])]),
+          el("span", { class: "nd-role " + tone }, [el("i", { class: "ov-dot " + tone }), bay.state || "–"]),
+        ]),
+        el("div", { class: "st-temp " + heatTone }, [
+          el("b", {}, [bay.temp || "–"]),
+          el("span", { class: "ov-m-track", title: "Drive temperature, 20 to 70 degrees" }, [el("i", { style: "width:" + heat + "%" })]),
+          el("small", {}, [heatTone === "ok" ? "cool" : heatTone === "warn" ? "warm" : heatTone === "bad" ? "hot" : ""]),
+        ]),
+      ]);
+    }
+
     function renderStorage(data) {
       const src = data.sources.unas;
       if (!src.configured || !src.ok) return idlePanel(src, "Storage · UNAS Pro");
-      const wrap = el("div", {});
-      wrap.append(figure("Pool", src.headline, src.tone, src.unit));
-      wrap.append(chassisPanel(src));
-      const detail = el("section", { class: "panel" }, [el("h2", {}, ["UNAS Pro"])]);
-      if (src.host) detail.append(el("p", { class: "host" }, [src.host]));
-      detail.append(statGrid(src));
-      if (src.warning) detail.append(el("p", { class: "warning" }, [src.warning]));
-      wrap.append(detail);
-      for (const item of src.groups || []) wrap.append(listPanel(item.title, item.rows, "Nothing reported"));
-      return wrap;
+      const board = el("div", { class: "board st-board" });
+      const used = pctOf(src.headline);
+      const pool = stStat(src, "pool");
+      const mem = stStat(src, "memory");
+      const rx = stStat(src, "receive");
+      const m = pool && /([\d.]+)\s*([KMGTP]B)\s+of\s+([\d.]+)\s*([KMGTP]B)/i.exec(pool.value);
+      const free = m && m[2] === m[4] ? (Number(m[3]) - Number(m[1])).toFixed(1) + " " + m[4] : "";
+      const raid = pool && (/·\s*(.+)$/.exec(pool.label) || [])[1];
+      const bays = new Map();
+      (Array.isArray(src.bays) ? src.bays : []).forEach((b) => { if (b && b.slot >= 1 && b.slot <= 7) bays.set(Number(b.slot), b); });
+      const drives = Array.from(bays.values());
+      const healthy = drives.filter((b) => b.tone === "ok").length;
+      const temps = drives.map((b) => parseFloat(b.temp)).filter(Number.isFinite);
+      const hottest = temps.length ? Math.max(...temps) : null;
+      const tone = src.tone || "ok";
+      // strip
+      const strip = [el("span", { class: "nd-pulse " + tone }, [el("i", { class: "ov-dot " + tone }), tone === "ok" ? "Pool healthy" : src.status_label || "Needs a look"])];
+      if (used != null) strip.push(el("span", { class: "nd-stat" }, ["Used", el("b", {}, [percentText(used)])]));
+      if (pool) strip.push(el("span", { class: "nd-stat" }, ["Capacity", el("b", {}, [pool.value])]));
+      if (drives.length) strip.push(el("span", { class: "nd-stat" }, ["Drives", el("b", {}, [healthy + "/" + drives.length])]));
+      if (hottest != null) strip.push(el("span", { class: "nd-stat" }, ["Hottest", el("b", {}, [hottest + "°"])]));
+      board.append(el("div", { class: "nd-strip" }, strip));
+      // hero
+      const gauge = ndGauge("Used", used == null ? "–" : percentText(used), used);
+      gauge.classList.remove("warn", "bad", "idle");
+      gauge.classList.add(used != null && used >= 90 ? "bad" : used != null && used >= 80 ? "warn" : "ok");
+      const meters = [ovMeter("MEM", pctOf(mem && mem.value), mem && mem.value)].filter(Boolean);
+      const ports = (src.ports || []).map((pt) => el("span", { class: "ov-chip" }, [el("i", { class: "ov-dot " + (pt.up ? "ok" : "idle"), style: "display:inline-block;margin-right:6px" }), pt.name + " ", el("b", {}, [(pt.kind || pt.face || "").toUpperCase() + (pt.up ? " up" : " down")])]));
+      const poolCard = el("article", { class: "panel node st-card" }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, ["Storage pool"]), el("p", { class: "node-name" }, [raid || "Pool"]), el("p", { class: "host" }, [src.host || ""])]),
+          el("span", { class: "nd-role " + tone }, [el("i", { class: "ov-dot " + tone }), src.status_label || "–"]),
+        ]),
+        el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, [
+          ndTile("Used", m ? m[1] + " " + m[2] : "–", m ? "of " + m[3] + " " + m[4] : ""),
+          ndTile("Free", free || "–", "available"),
+          ndTile("Receive", rx ? rx.value : "–", "network in"),
+          ndTile("Drives", drives.length ? healthy + "/" + drives.length : "–", "optimal"),
+        ])]),
+        used != null ? el("div", { class: "ov-bigbar st-bar " + (used >= 90 ? "bad" : used >= 80 ? "warn" : ""), role: "img", "aria-label": percentText(used) + " used" }, [el("i", { style: "width:" + used.toFixed(1) + "%" })]) : "",
+        meters.length ? el("div", { class: "ov-meters wl-meters" }, meters) : "",
+        ports.length ? el("div", { class: "ov-chips dns-chips" }, ports) : "",
+        src.warning ? el("p", { class: "warning" }, [src.warning]) : "",
+      ]);
+      board.append(el("div", { class: "dns-hero" }, [poolCard, chassisPanel(src)]));
+      // drives, including empty bays
+      const slots = [];
+      const empty = [];
+      for (let i = 1; i <= 7; i++) (bays.get(i) ? slots : empty).push(bays.get(i) ? stDrive(bays.get(i), i) : i);
+      board.append(el("div", { class: "st-drives" }, slots));
+      if (empty.length) board.append(el("div", { class: "ov-chips st-empty" }, [el("span", { class: "nd-gl" }, ["Empty bays"])].concat(empty.map((i) => el("span", { class: "ov-chip" }, ["Bay " + i])))));
+      return board;
     }
 
     function countWord(value, one, many) {
