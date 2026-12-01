@@ -180,6 +180,35 @@
     .sw-ports i.on { background: var(--wash); border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 8px -2px var(--cyan), inset 0 0 6px -3px var(--cyan); }
     .sw-ports i.uplink { border-color: var(--warn); color: var(--warn); box-shadow: 0 0 8px -2px var(--warn); }
     .sw-rate { color: var(--cyan); }
+    .wl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(540px, 1fr)); gap: 10px; }
+    button.wl-card { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+    button.wl-card:hover, button.wl-card:focus-visible { border-color: var(--cyan); }
+    .wl-card .nd-top .node-name { font-size: 18px; }
+    .wl-card .nd-tile b { font-size: 18px; white-space: nowrap; }
+    .wl-card .nd-tile .unit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wl-meters { margin-top: 14px; }
+    .wl-radios { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hair-soft); }
+    .wl-radio { display: grid; grid-template-columns: 52px minmax(0, 1.1fr) minmax(0, 1fr) 36px 22px; gap: 8px; align-items: center; font-size: 11px; color: var(--cyan); }
+    .wl-radio b { font-weight: 560; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .wl-ch { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wl-u { color: var(--ink); text-align: right; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .wl-n { color: var(--ink); text-align: right; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .wl-sigwrap { margin-top: 12px; }
+    .wl-sig { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 6px; }
+    .wl-sig i { flex: 1; max-width: 14px; min-height: 3px; background: var(--cyan); box-shadow: 0 0 6px -1px var(--cyan); }
+    .wl-sig i.warn { background: var(--warn); box-shadow: none; }
+    .wl-sig i.bad { background: var(--bad); box-shadow: none; }
+    .wl-sig i.idle { background: var(--idle); box-shadow: none; }
+    .wl-clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; margin-top: 10px; }
+    .wl-client { display: grid; gap: 6px; min-width: 0; padding: 8px 10px; border: 1px solid var(--hair-soft); background: var(--wash); color: var(--cyan); }
+    .wl-client.warn { color: var(--warn); }
+    .wl-client.bad { color: var(--bad); }
+    .wl-cn { min-width: 0; }
+    .wl-cn .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 13px; }
+    .wl-cn small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10px; letter-spacing: 0.04em; }
+    .wl-cs { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 8px; align-items: center; }
+    .wl-cs b { color: var(--ink); font-size: 11px; font-weight: 500; text-align: right; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .wl-cs .ov-m-track i { background: linear-gradient(90deg, transparent, currentColor); box-shadow: 0 0 6px currentColor; }
     .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
@@ -1599,25 +1628,6 @@
       return back;
     }
 
-    function clientList(wl) {
-      const rows = wl.client_rows || [];
-      if (!rows.length) return null;
-      const total = wl.client_total || rows.length;
-      const head = el("div", { class: "panel-head" }, [el("h2", {}, ["Clients"])]);
-      if (total > rows.length) head.append(el("p", { class: "host" }, [rows.length + " of " + total]));
-      const body = el("div", { class: "rows" });
-      for (const row of rows) {
-        body.append(el("div", { class: "row" }, [
-          el("div", {}, [
-            el("div", { class: "nm" }, [row.name]),
-            row.meta ? el("div", { class: "meta" }, [row.meta]) : "",
-          ]),
-          wl.show_signal ? el("div", { class: "signal" }, [row.signal || ""]) : "",
-        ]));
-      }
-      return el("section", { class: "panel column quiet" }, [head, body]);
-    }
-
     function experienceColumns(experience) {
       const keys = ["excellent", "good", "fair", "poor"];
       const src = experience || {};
@@ -1701,25 +1711,116 @@
       return panel;
     }
 
+    function wlPct(text) {
+      const n = parseFloat(String(text == null ? "" : text));
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function wlSig(text) {
+      const dbm = parseFloat(String(text || ""));
+      if (!Number.isFinite(dbm)) return { pct: 0, tone: "idle", dbm: null };
+      return { pct: Math.max(4, Math.min(100, ((dbm + 90) / 60) * 100)), tone: dbm >= -60 ? "ok" : dbm >= -70 ? "warn" : "bad", dbm };
+    }
+
+    function wlStrip(wl) {
+      const total = typeof wl.aps === "number" ? wl.aps : 0;
+      const online = typeof wl.online === "number" ? wl.online : 0;
+      const tone = !total ? "idle" : online === total ? "ok" : online ? "warn" : "bad";
+      const text = !total ? "No access points" : online === total ? "All access points online" : (total - online) + " of " + total + " access points down";
+      const kids = [el("span", { class: "nd-pulse " + tone }, [el("i", { class: "ov-dot " + tone }), text])];
+      kids.push(el("span", { class: "nd-stat" }, ["Access points", el("b", {}, [online + "/" + total])]));
+      if (wl.clients != null) kids.push(el("span", { class: "nd-stat" }, ["Clients", el("b", {}, [String(wl.clients)])]));
+      const latest = experienceLatest(wl.experience);
+      if (latest) {
+        const sum = latest.excellent + latest.good + latest.fair + latest.poor;
+        if (sum) kids.push(el("span", { class: "nd-stat" }, ["Good or better", el("b", {}, [Math.round(((latest.excellent + latest.good) / sum) * 100) + "%"])]));
+      }
+      return el("div", { class: "nd-strip" }, kids);
+    }
+
+    function wlCard(row, detail, totalClients) {
+      const d = detail || {};
+      const radios = Array.isArray(d.radios) ? d.radios : [];
+      const clients = Array.isArray(d.clients) ? d.clients : [];
+      const n = clients.length || Number(String(row.clients || "").replace(/\D/g, "")) || 0;
+      const gauge = ndGauge("Clients", String(n), totalClients ? (n / totalClients) * 100 : null);
+      gauge.classList.remove("warn", "bad", "idle");
+      gauge.classList.add(row.tone === "ok" ? "ok" : row.tone || "idle");
+      const meters = [ovMeter("CPU", wlPct(d.cpu), d.cpu), ovMeter("MEM", wlPct(d.memory), d.memory)].filter(Boolean);
+      const tiles = [
+        ndTile("Uptime", d.uptime || "–", d.firmware ? "fw " + d.firmware : ""),
+        ndTile("Uplink", (/port\s+(\d+)/i.exec(row.uplink || "") || [])[0] || (row.uplink ? "Mesh" : "–"), (/→\s*(.+?)(?:\s+port|$)/.exec(row.uplink || "") || [])[1] || ""),
+      ];
+      const radioRows = radios.map((r) => {
+        const u = wlPct(r.utilization);
+        return el("div", { class: "wl-radio" }, [
+          el("b", {}, [r.band || "–"]),
+          el("span", { class: "wl-ch" }, ["ch " + (r.channel || "–") + (r.width ? " · " + r.width : "")]),
+          el("span", { class: "ov-m-track" }, [el("i", { style: "width:" + Math.max(2, u || 0) + "%" })]),
+          el("span", { class: "wl-u", title: "Channel utilization" }, [r.utilization || "–"]),
+          el("span", { class: "wl-n", title: "Clients on this radio" }, [String(r.clients == null ? "–" : r.clients)]),
+        ]);
+      });
+      const sig = el("div", { class: "wl-sig", role: "img", "aria-label": "Client signal strength" }, clients.map((c) => {
+        const q = wlSig(c.signal);
+        return el("i", { class: q.tone, style: "height:" + q.pct + "%", title: (c.hostname || "client") + " " + (c.signal || "") });
+      }));
+      const card = el("button", { type: "button", class: "panel node wl-card" + (row.tone === "bad" ? " caution" : "") }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, [row.model || "Access point"]), el("p", { class: "node-name" }, [row.name])]),
+          el("span", { class: "nd-role " + (row.tone || "idle") }, [el("i", { class: "ov-dot " + (row.tone || "idle") }), row.state || "–"]),
+        ]),
+        el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, tiles)]),
+        meters.length ? el("div", { class: "ov-meters wl-meters" }, meters) : "",
+        radioRows.length ? el("div", { class: "wl-radios" }, radioRows) : el("p", { class: "meta" }, [row.channel || ""]),
+        clients.length ? el("div", { class: "wl-sigwrap" }, [el("span", { class: "nd-gl" }, ["Client signal"]), sig]) : "",
+      ]);
+      card.addEventListener("click", () => {
+        apDialog.id = row.id || "";
+        apDialog.query = "";
+        apDialog.error = "";
+        apDialog.notice = "";
+        apDialog.confirm = false;
+        apDialog.pending = false;
+        redraw();
+      });
+      return card;
+    }
+
+    function wlClients(wl) {
+      const rows = wl.client_rows || [];
+      if (!rows.length) return null;
+      const total = wl.client_total || rows.length;
+      const head = el("div", { class: "panel-head" }, [el("h2", {}, ["Clients"])]);
+      head.append(el("p", { class: "host" }, [total > rows.length ? rows.length + " of " + total + " · by name" : rows.length + " clients"]));
+      const grid = el("div", { class: "wl-clients" }, rows.map((r) => {
+        const q = wlSig(r.signal);
+        return el("div", { class: "wl-client " + q.tone }, [
+          el("div", { class: "wl-cn" }, [el("span", { class: "nm", title: r.name }, [r.name]), el("small", {}, [r.meta || ""])]),
+          wl.show_signal ? el("div", { class: "wl-cs" }, [el("span", { class: "ov-m-track" }, [el("i", { style: "width:" + q.pct + "%" })]), el("b", {}, [q.dbm == null ? "–" : q.dbm + " dBm"])]) : "",
+        ]);
+      }));
+      return el("section", { class: "panel" }, [head, grid]);
+    }
+
     function renderWireless(data) {
       const src = data.sources.unifi;
       if (!src.configured || !src.ok) return idlePanel(src, "Wireless · UniFi");
       const wl = src.wireless || {};
-      const tone = wl.tone || "idle";
-      const total = typeof wl.aps === "number" ? wl.aps : 0;
-      const online = typeof wl.online === "number" ? wl.online : 0;
       const board = el("div", { class: "board wireless-board" });
-      const heroes = el("div", { class: "heroes compact" });
-      heroes.append(figure("Clients", wl.clients == null ? "–" : String(wl.clients), "ok", wl.clients_unit || "wireless"));
-      heroes.append(figure("Access points", total ? String(online) + "/" + String(total) : "0", total ? tone : "idle", "online"));
-      heroes.append(figure("Status", wl.status || "–", total ? tone : "idle", wl.status_unit || ""));
-      board.append(heroes);
-      board.append(experiencePanel(wl));
-      const sections = el("div", { class: "sections wireless-lists" });
-      sections.append(apPanel(wl.rows || []));
-      const list = clientList(wl);
-      if (list) sections.append(list);
-      board.append(sections);
+      board.append(wlStrip(wl));
+      const rows = wl.rows || [];
+      const byId = new Map((wl.details || []).map((d) => [d.id, d]));
+      const total = typeof wl.clients === "number" ? wl.clients : 0;
+      const exp = experiencePanel(wl);
+      if (rows.length) {
+        const cards = rows.map((r) => wlCard(r, byId.get(r.id), total));
+        if (rows.length % 3 === 2) cards.push(exp);
+        board.append(el("div", { class: "wl-cards" }, cards));
+        if (rows.length % 3 !== 2) board.append(exp);
+      } else board.append(apPanel(rows), exp);
+      const list = wlClients(wl);
+      if (list) board.append(list);
       const modal = apModal(wl);
       if (modal) board.append(modal);
       return board;
