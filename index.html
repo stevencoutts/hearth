@@ -172,6 +172,14 @@
     .meter-top .unit { margin: 0; }
     .meter-val { flex: none; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; }
     .spark { width: 100%; height: 112px; display: block; }
+    .sw-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; }
+    .sw-card .nd-top .node-name { font-size: 18px; }
+    .sw-card .nd-gauge { width: 92px; }
+    .sw-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 4px; margin-top: 14px; }
+    .sw-ports i { display: grid; place-items: center; height: 26px; border: 1px solid var(--hair-soft); background: var(--port-idle); color: var(--faint); font-style: normal; font-size: 10px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .sw-ports i.on { background: var(--wash); border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 8px -2px var(--cyan), inset 0 0 6px -3px var(--cyan); }
+    .sw-ports i.uplink { border-color: var(--warn); color: var(--warn); box-shadow: 0 0 8px -2px var(--warn); }
+    .sw-rate { color: var(--cyan); }
     .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
@@ -1354,40 +1362,46 @@
       return bar;
     }
 
-    function portPanel(rows) {
-      const body = el("div", { class: "rows" });
-      if (!rows.length) body.append(el("p", { class: "empty" }, ["No port tables"]));
-      for (const row of rows) {
-        const flags = row.strip || [];
-        const up = flags.filter(Boolean).length;
-        const label = flags.length ? up + " of " + flags.length + " ports up" : "No port table";
-        body.append(el("div", { class: "port-block" }, [
-          el("div", { class: "meter-top" }, [
-            el("span", { class: "nm" }, [row.name]),
-            el("span", { class: "state " + (row.tone || "idle") }, [flags.length ? up + "/" + flags.length : (row.state || "")]),
-          ]),
-          flags.length ? portStrip(flags, label) : el("p", { class: "empty" }, ["No port table"]),
-        ]));
-      }
-      return el("section", { class: "panel column" }, [
-        el("div", { class: "panel-head" }, [el("h2", {}, ["Ports"])]),
-        body,
-      ]);
+    function swStrip(sw, rows) {
+      const online = rows.filter((r) => r.tone === "ok").length;
+      const tone = rows.length && online === rows.length ? "ok" : online ? "warn" : "bad";
+      const text = !rows.length ? "No switches" : online === rows.length ? "All switches online" : (rows.length - online) + " of " + rows.length + " switches down";
+      const kids = [el("span", { class: "nd-pulse " + tone }, [el("i", { class: "ov-dot " + tone }), text])];
+      kids.push(el("span", { class: "nd-stat" }, ["Switches", el("b", {}, [online + "/" + rows.length])]));
+      if (sw.ports) kids.push(el("span", { class: "nd-stat" }, ["Ports up", el("b", {}, [sw.ports_up + "/" + sw.ports])]));
+      if (typeof sw.clients === "number") kids.push(el("span", { class: "nd-stat" }, ["Clients", el("b", {}, [String(sw.clients)])]));
+      const t = sw.throughput;
+      if (t && t.name) kids.push(el("span", { class: "nd-stat" }, ["Busiest", el("b", {}, [t.name]), el("b", { class: "sw-rate" }, ["↓ " + (t.in_text || "–") + "  ↑ " + (t.out_text || "–")])]));
+      return el("div", { class: "nd-strip" }, kids);
     }
 
-    function switchThroughput(chart) {
-      if (!chart) {
-        return el("section", { class: "panel meter" }, [
-          el("div", { class: "meter-top" }, [el("h2", {}, ["Throughput"])]),
-          el("p", { class: "empty" }, ["No byte counters on these switches"]),
-        ]);
-      }
-      const card = throughputCard(chart);
-      const note = el("p", { class: "host" }, ["Busiest switch, from byte counters"]);
-      const legend = card.querySelector(".legend");
-      if (legend) card.insertBefore(note, legend);
-      else card.append(note);
-      return card;
+    function swCard(node, sw) {
+      const byId = new Map((sw.nodes || []).map((n) => [n.id, n]));
+      const edge = (sw.edges || []).find((e) => e.to === node.id);
+      const parent = edge && byId.get(edge.from);
+      const note = String(node.uplink_note || "");
+      const upPort = (/port\s+(\d+)/i.exec(note) || [])[1];
+      const mbps = Number((/(\d+)\s*Mb\/s/.exec(note) || [])[1]);
+      const flags = node.strip || [];
+      const total = node.ports || flags.length;
+      const up = node.ports_up != null ? node.ports_up : flags.filter(Boolean).length;
+      const gauge = ndGauge("Ports", up + "/" + total, total ? (up / total) * 100 : null);
+      gauge.classList.remove("warn", "bad", "idle");
+      gauge.classList.add(node.tone === "ok" ? "ok" : node.tone || "idle");
+      const grid = el("div", { class: "sw-ports", role: "img", "aria-label": up + " of " + total + " ports up" });
+      flags.forEach((on, i) => grid.append(el("i", { class: (on ? "on" : "") + (String(i + 1) === upPort ? " uplink" : ""), title: "Port " + (i + 1) + (on ? " up" : " down") + (String(i + 1) === upPort ? " (uplink)" : "") }, [String(i + 1)])));
+      const tiles = [
+        ndTile("Clients", node.clients != null ? String(node.clients) : "–", node.clients === 1 ? "client" : "clients"),
+        ndTile("Uplink", upPort ? "Port " + upPort : "–", mbps ? (mbps >= 1000 ? mbps / 1000 + " Gb/s" : mbps + " Mb/s") + (parent ? " → " + parent.name.replace(/^Switch-/, "") : "") : (parent ? "→ " + parent.name : "")),
+      ];
+      return el("article", { class: "panel node sw-card" + (node.tone === "bad" ? " caution" : "") }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, [node.model || "Switch"]), el("p", { class: "node-name" }, [node.name])]),
+          el("span", { class: "nd-role " + (node.tone || "idle") }, [el("i", { class: "ov-dot " + (node.tone || "idle") }), node.state || "–"]),
+        ]),
+        el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, tiles)]),
+        grid,
+      ]);
     }
 
     function renderSwitching(data) {
@@ -1395,26 +1409,22 @@
       if (!src.configured || !src.ok) return idlePanel(src, "Switching · UniFi");
       const sw = src.switching || {};
       const rows = sw.rows || group(src, "Switches").rows;
-      const tone = sw.tone || "idle";
       const board = el("div", { class: "board switch-board" });
-      const heroes = el("div", { class: "heroes" });
-      const online = rows.filter((row) => row.tone === "ok").length;
-      heroes.append(figure("Switches", rows.length ? String(online) + "/" + String(rows.length) : "0", rows.length ? tone : "idle", "online", true));
-      if (rows.length && sw.ports) heroes.append(figure("Ports up", String(sw.ports_up) + "/" + String(sw.ports), "ok", "ports"));
-      if (rows.length && typeof sw.clients === "number") heroes.append(figure("Clients", String(sw.clients), "ok", "on switches"));
-      board.append(heroes);
-      const sections = el("div", { class: "sections fit" });
-      sections.append(el("section", { class: "panel span-all topology" }, [
-        el("div", { class: "panel-head" }, [
-          el("h2", {}, ["Topology"]),
-          el("p", { class: "host" }, ["Uplink edges the controller reported"]),
-        ]),
+      board.append(swStrip(sw, rows));
+      const nodes = (sw.nodes || []).filter((n) => n && n.kind === "switch");
+      if (nodes.length) board.append(el("div", { class: "sw-cards" }, nodes.map((n) => swCard(n, sw))));
+      else board.append(fillPanel("Switches", rows, "No UniFi switches reported"));
+      if (sw.throughput) {
+        const card = throughputCard(sw.throughput, { wide: true });
+        const note = el("p", { class: "host" }, ["Busiest switch, from byte counters"]);
+        const legend = card.querySelector(".legend");
+        if (legend) card.insertBefore(note, legend);
+        board.append(el("div", { class: "firewall-throughput" }, [card]));
+      }
+      board.append(el("section", { class: "panel topology" }, [
+        el("div", { class: "panel-head" }, [el("h2", {}, ["Topology"]), el("p", { class: "host" }, ["Uplink edges the controller reported"])]),
         topologySvg(sw),
       ]));
-      sections.append(portPanel(rows));
-      sections.append(switchThroughput(sw.throughput));
-      sections.append(fillPanel("Switches", rows, "No UniFi switches reported"));
-      board.append(sections);
       return board;
     }
 
