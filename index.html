@@ -335,6 +335,50 @@
     .cs-bars rect.on { fill: var(--cyan); filter: drop-shadow(0 0 3px rgba(62, 224, 240, 0.55)); }
     .cs-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
     .sections.cs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sections.sx-two { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+    .sections.sx-one { grid-template-columns: minmax(0, 1fr); }
+    .sx-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 7px; margin-bottom: 10px; border-bottom: 1px solid var(--hair); }
+    .sx-head h2 { margin: 0; padding: 0; border: 0; }
+    .sx-head span { color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-family: ui-monospace, "SF Mono", Menlo, monospace; text-align: right; }
+    .sx-head span b { color: var(--ink); font-weight: 560; }
+    .sx-gw { display: grid; gap: 8px; }
+    .sx-gwt { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--hair-soft); background: var(--wash); }
+    .sx-gwt .ov-dot { width: 9px; height: 9px; }
+    .sx-gwt .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+    .sx-gwt .state { text-align: right; }
+    .sx-gwt .sub { grid-column: 2 / 4; color: var(--faint); font-size: 11px; }
+    .sx-gwt .ms { grid-column: 2 / 4; display: flex; align-items: center; gap: 10px; }
+    .sx-gwt .ms b { color: var(--cyan); font-size: 18px; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .sx-gwt .ms small { color: var(--muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+    .sx-gwt .ms .nd-bar { flex: 1; margin: 0; }
+    .sx-sys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+    .sx-roles { display: flex; height: 6px; margin-bottom: 12px; background: var(--wash); }
+    .sx-roles i { display: block; min-width: 3px; }
+    .sx-roles .ok { background: var(--cyan); box-shadow: 0 0 8px rgba(62, 224, 240, 0.5); }
+    .sx-roles .warn { background: var(--warn); }
+    .sx-roles .bad { background: var(--bad); }
+    .sx-roles .idle { background: var(--idle); }
+    .sx-vips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .sx-vip { min-width: 0; padding: 7px 10px 8px; border: 1px solid var(--hair-soft); border-left: 3px solid var(--cyan); background: var(--wash); }
+    .sx-vip.warn { border-left-color: var(--warn); }
+    .sx-vip.bad { border-left-color: var(--bad); }
+    .sx-vip.idle { border-left-color: var(--idle); }
+    .sx-vip i { display: block; color: var(--muted); font-style: normal; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .sx-vip b { display: block; margin-top: 2px; font-size: 20px; line-height: 1.1; font-weight: 500; color: var(--ink); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .sx-vip span { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ice); font-size: 11px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .sx-vip small { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10px; }
+    .sx-ifs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+    .sx-if { min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--hair-soft); background: var(--wash); }
+    .sx-if.bad { border-color: var(--caution); }
+    .sx-if-top { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+    .sx-if-top .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .sx-if-top small { color: var(--faint); font-size: 10px; letter-spacing: 0.06em; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .sx-if .ov-spark { width: 100%; height: 30px; margin-top: 6px; }
+    .sx-if .none { height: 30px; margin-top: 6px; border-bottom: 1px dashed var(--hair); }
+    .sx-rate { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 11px; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+    .sx-rate b { color: var(--ink); font-weight: 500; }
+    .sx-tot { margin-top: 3px; color: var(--faint); font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 760px) { .sections.sx-two { grid-template-columns: 1fr; } }
     a.ov { overflow: hidden; position: relative; }
     a.ov::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
     a.ov:hover::after { opacity: 0.8; }
@@ -1028,6 +1072,113 @@
       ]);
     }
 
+    function sxHead(title, right) {
+      return el("div", { class: "sx-head" }, [el("h2", {}, [title]), right ? el("span", {}, right) : ""]);
+    }
+
+    function sxGateways(src, host) {
+      const rows = group(src, "Gateways").rows || [];
+      const up = rows.filter((r) => r.tone === "ok").length;
+      const panel = el("section", { class: "panel" }, [sxHead("Gateways", rows.length ? [el("b", {}, [up + "/" + rows.length]), " up"] : null)]);
+      if (src.warning) panel.append(el("p", { class: "warning" }, [src.warning]));
+      if (!rows.length) panel.append(el("p", { class: "empty" }, ["No gateways reported"]));
+      const list = el("div", { class: "sx-gw" });
+      rows.forEach((row) => {
+        const ms = /([\d.]+)\s*ms/.exec(row.meta || "");
+        const loss = /([\d.]+)\s*%\s*loss/.exec(row.meta || "");
+        const tile = el("div", { class: "sx-gwt" }, [
+          el("i", { class: "ov-dot " + (row.tone || "idle") }),
+          el("span", { class: "nm" }, [row.name]),
+          el("span", { class: "state " + (row.tone || "idle") }, [row.state || ""]),
+        ]);
+        if (ms) {
+          const val = parseFloat(ms[1]);
+          tile.append(el("div", { class: "ms" }, [
+            el("b", {}, [ms[1]]), el("small", {}, ["ms" + (loss ? " · " + loss[1] + "% loss" : "")]),
+            el("div", { class: "nd-bar" }, [el("em", { style: "width:" + Math.max(3, Math.min(100, (val / 150) * 100)) + "%" })]),
+          ]));
+        } else tile.append(el("span", { class: "sub" }, [row.meta || "no latency probe"]));
+        list.append(tile);
+      });
+      panel.append(list);
+      const chips = (src.details || []).filter((line) => !/^opnsense/i.test(line) && line !== host).map((line) => el("span", { class: "ov-chip" }, [line]));
+      if (chips.length) panel.append(el("div", { class: "sx-sys" }, chips));
+      return panel;
+    }
+
+    function sxHa(src) {
+      const rows = group(src, "High availability").rows || [];
+      const panel = el("section", { class: "panel" });
+      if (!rows.length) {
+        panel.append(sxHead("High availability"), el("p", { class: "empty" }, [src.ha_note || "HA not enabled"]));
+        return panel;
+      }
+      const tally = new Map();
+      rows.forEach((r) => tally.set(r.state || "?", (tally.get(r.state || "?") || 0) + 1));
+      const toneOfState = (state) => (rows.find((r) => (r.state || "?") === state) || {}).tone || "idle";
+      const summary = Array.from(tally.entries()).map(([state, n], i) => [i ? " · " : "", el("b", {}, [String(n)]), " " + state]).flat();
+      panel.append(sxHead("High availability", [rows.length + " VIPs · ", ...summary]));
+      const bar = el("div", { class: "sx-roles", role: "img", "aria-label": Array.from(tally.entries()).map(([s, n]) => n + " " + s).join(", ") });
+      tally.forEach((n, state) => bar.append(el("i", { class: toneOfState(state), style: "flex:" + n })));
+      panel.append(bar);
+      const grid = el("div", { class: "sx-vips" });
+      rows.forEach((r) => {
+        const parts = String(r.meta || "").split(" · ");
+        const vhid = /VHID\s*(\d+)/i.exec(r.name || "");
+        const address = parts.find((p) => /^[\d.:a-f]+(\/\d+)?$/i.test(p) && /[.:]/.test(p)) || "";
+        const label = parts.filter((p) => p !== address).join(" · ");
+        grid.append(el("div", { class: "sx-vip " + (r.tone || "idle"), title: r.name + " · " + r.state }, [
+          el("i", {}, [vhid ? "VHID" : r.state || "VIP"]),
+          el("b", {}, [vhid ? vhid[1] : r.name]),
+          address ? el("span", {}, [address]) : "",
+          label ? el("small", {}, [label]) : "",
+        ]));
+      });
+      panel.append(grid);
+      return panel;
+    }
+
+    function sxInterfaces(src, charts) {
+      const rows = group(src, "Interfaces").rows || [];
+      const panel = el("section", { class: "panel" });
+      if (!rows.length) {
+        panel.append(sxHead("Interfaces"), el("p", { class: "empty" }, ["No interfaces reported"]));
+        return panel;
+      }
+      const live = new Map();
+      (charts.interfaces || []).forEach((item) => {
+        [item.name, item.device, item.id].forEach((key) => { if (key) live.set(String(key).toLowerCase(), item); });
+      });
+      const up = rows.filter((r) => r.tone === "ok").length;
+      panel.append(sxHead("Traffic by interface", [el("b", {}, [up + "/" + rows.length]), " up"]));
+      const grid = el("div", { class: "sx-ifs" });
+      rows.slice(0, 24).forEach((row) => {
+        const bits = String(row.meta || "").split(" · ");
+        const device = bits.length && !/\b(in|out)$/.test(bits[0]) ? bits[0] : "";
+        const chart = live.get(String(row.name).toLowerCase()) || (device ? live.get(device.toLowerCase()) : null);
+        const totals = /([\d.]+\s*\w+)\s+in\s*·\s*([\d.]+\s*\w+)\s+out/.exec(row.meta || "");
+        const spark = chart ? ovSpark([chart.in, chart.out]) : null;
+        const tile = el("div", { class: "sx-if" + (row.tone === "bad" ? " bad" : "") }, [
+          el("div", { class: "sx-if-top" }, [
+            el("i", { class: "ov-dot " + (row.tone || "idle") }),
+            el("span", { class: "nm" }, [row.name]),
+            el("small", {}, [device || (row.state || "")]),
+          ]),
+          spark || el("div", { class: "none" }),
+        ]);
+        if (chart && (chart.in_text || chart.out_text)) {
+          tile.append(el("div", { class: "sx-rate" }, [
+            el("span", {}, ["↓ ", el("b", {}, [chart.in_text || "–"])]),
+            el("span", {}, ["↑ ", el("b", {}, [chart.out_text || "–"])]),
+          ]));
+        }
+        if (totals) tile.append(el("div", { class: "sx-tot" }, ["Total ↓ " + totals[1] + " · ↑ " + totals[2]]));
+        grid.append(tile);
+      });
+      panel.append(grid);
+      return panel;
+    }
+
     function renderSecurity(data) {
       const src = data.sources.opnsense;
       if (!src.configured || !src.ok) return idlePanel(src, "Security · OPNsense");
@@ -1043,16 +1194,10 @@
       meters.append(chartCard("Memory", meterText(src, "Memory"), charts.memory));
       meters.append(firewallThroughput(charts));
       board.append(meters);
-      const gateways = group(src, "Gateways").rows;
-      const ifaces = group(src, "Interfaces").rows;
-      const notes = [];
-      if (src.host) notes.push(src.host);
-      for (const line of src.details || []) notes.push(line);
-      const sections = el("div", { class: "sections" });
-      sections.append(fillPanel("Gateways", gateways, "No gateways reported", notes, src.warning));
-      sections.append(fillPanel("Interfaces", ifaces, "No interfaces reported"));
-      sections.append(fillPanel("High availability", group(src, "High availability").rows, src.ha_note || "HA not enabled"));
+      const top = el("div", { class: "sections sx-two" }, [sxGateways(src, src.host), sxHa(src)]);
+      board.append(top, sxInterfaces(src, charts));
       const logRows = group(src, "Firewall log").rows;
+      const sections = el("div", { class: "sections sx-one" });
       sections.append(fillPanel("Firewall log", logRows, src.log_note || "No firewall log lines", [], "", logRows.length ? logMix(src.log_pass || 0, src.log_block || 0) : "", true));
       board.append(sections);
       return board;
