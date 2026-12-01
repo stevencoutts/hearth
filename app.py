@@ -664,6 +664,13 @@ def compose_uplink_note(local: str, parent: str, remote: str, speed, via: str, u
     return "No uplink"
 
 
+def lag_members(device: dict, port: str) -> list[int]:
+    for entry in port_entries(device):
+        if port_text(entry.get("port_idx")) == port and isinstance(entry.get("aggregate_members"), list):
+            return [int(m) for m in entry["aggregate_members"] if isinstance(m, (int, float))]
+    return []
+
+
 def switching_graph(devices: list) -> dict:
     devices = [item for item in devices if isinstance(item, dict)]
     by_mac = {mac: device for device in devices if (mac := mac_of(device))}
@@ -703,6 +710,12 @@ def switching_graph(devices: list) -> dict:
                     edge["port"] = remote
                 if speed is not None:
                     edge["speed"] = speed
+                members = lag_members(device, local) if local else []
+                far = lag_members(parent_device, remote) if remote else []
+                if max(len(members), len(far)) > 1:
+                    edge["lag"] = max(len(members), len(far))
+                    edge["members"] = members
+                    edge["far_members"] = far
                 if via == "last_uplink":
                     edge["via"] = "last_uplink"
                 if link.get("up") is False:
@@ -5434,6 +5447,12 @@ def self_test() -> None:
     assert summed["in"] == [None, 50]
     assert summed["out"] == [None, 10]
     assert len(summed["in"]) == 2
+    lagged = switching_graph([
+        {"name": "Core", "mac": "c0", "type": "usw", "state": 1, "port_table": [{"port_idx": 15, "aggregate_members": [15, 16]}]},
+        {"name": "Edge", "mac": "e0", "type": "usw", "state": 1, "uplink": {"uplink_mac": "c0", "port_idx": 7, "uplink_remote_port": 15, "speed": 2000},
+         "port_table": [{"port_idx": 7, "aggregate_members": [7, 8]}]},
+    ])
+    assert lagged["edges"][0]["lag"] == 2 and lagged["edges"][0]["members"] == [7, 8] and lagged["edges"][0]["far_members"] == [15, 16]
     port_only = switching_graph([{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"up": True, "rx_bytes": 100, "tx_bytes": 40}, {"up": False, "rx_bytes": 5, "tx_bytes": 5}]}])
     assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0}]
     SWITCH_HISTORY.clear()

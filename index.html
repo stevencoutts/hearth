@@ -243,7 +243,7 @@
     .span-all { grid-column: 1 / -1; }
     .sections.fit { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: minmax(280px, 1fr) auto; }
     .topology { min-height: 0; display: flex; flex-direction: column; }
-    .topology .topo { width: 100%; flex: 1; min-height: 240px; }
+    .topology .topo { width: 100%; max-width: 1100px; height: auto; flex: none; margin: 0 auto; }
     .nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .nd-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-bottom: 10px; padding: 8px 14px; border: 1px solid var(--hair); background: linear-gradient(90deg, var(--wash), transparent); }
     .nd-strip .nd-pulse { display: inline-flex; align-items: center; gap: 9px; color: var(--cyan); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; }
@@ -302,8 +302,8 @@
     .node-grid b { display: block; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; font-weight: 560; letter-spacing: 0; }
     .node-grid .unit { margin: 2px 0 0; }
     .node.caution { border-color: var(--caution); }
-    .wireless-board { flex: none; min-height: auto; }
-    .wireless-board > * { flex-shrink: 0; }
+    .wireless-board, .switch-board { flex: none; min-height: auto; }
+    .wireless-board > *, .switch-board > * { flex-shrink: 0; }
     .throughput-hero .spark { width: 100%; height: 248px; }
     .throughput-hero .meter-top { border-bottom: 1px solid var(--hair); padding-bottom: 7px; margin-bottom: 4px; }
     .throughput-hero h2 { border: 0; margin: 0; padding: 0; }
@@ -574,7 +574,7 @@
       .heroes, .meters, .sections, .wireless-lists, .nodes, .dns-counts, .pihole-status { grid-template-columns: 1fr; }
       .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .sections.fit { grid-template-rows: none; flex: none; }
-      .topology .topo { height: 420px; flex: none; }
+      .topology .topo { height: auto; }
       .column { overflow: visible; }
       .column .rows { overflow: visible; }
       .overview { grid-template-columns: 1fr; }
@@ -1333,19 +1333,32 @@
         let color = toneColor("ok");
         if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
         else if (edge.down) color = toneColor("warn");
-        parts.push(svg("path", {
-          d: "M " + x1.toFixed(1) + " " + y1.toFixed(1) + " C " + x1.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + mid.toFixed(1) + ", " + x2.toFixed(1) + " " + y2.toFixed(1),
-          fill: "none",
-          stroke: color,
-          "stroke-width": 1.6,
-        }));
+        const lag = Number(edge.lag) > 1 ? Number(edge.lag) : 1;
+        for (let k = 0; k < lag; k++) {
+          const off = (k - (lag - 1) / 2) * 7;
+          parts.push(svg("path", {
+            d: "M " + (x1 + off).toFixed(1) + " " + y1.toFixed(1) + " C " + (x1 + off).toFixed(1) + " " + mid.toFixed(1) + ", " + (x2 + off).toFixed(1) + " " + mid.toFixed(1) + ", " + (x2 + off).toFixed(1) + " " + y2.toFixed(1),
+            fill: "none",
+            stroke: color,
+            "stroke-width": lag > 1 ? 2.2 : 1.6,
+            style: "filter: drop-shadow(0 0 3px " + color + ")",
+          }));
+        }
         const bits = [];
         if (edge.via === "last_uplink") bits.push("last");
         if (edge.port) bits.push("port " + edge.port);
-        if (typeof edge.speed === "number") bits.push(edge.speed + " Mb/s");
-        if (bits.length) {
+        if (typeof edge.speed === "number") bits.push(edge.speed >= 1000 ? edge.speed / 1000 + " Gb/s" : edge.speed + " Mb/s");
+        const lx = (x1 + x2) / 2;
+        if (lag > 1) {
+          const label = "LAG ×" + lag;
+          const w = 62;
+          parts.push(svg("rect", { x: (lx - w / 2).toFixed(1), y: (mid - 11).toFixed(1), width: w, height: 17, rx: 2, fill: "var(--node)", stroke: color, "stroke-width": 1 }));
+          parts.push(svg("text", { x: lx.toFixed(1), y: (mid + 1.5).toFixed(1), fill: color, "font-size": 11, "font-weight": 600, "letter-spacing": "0.08em", "text-anchor": "middle" }, [label]));
+          const ends = (edge.far_members && edge.far_members.length ? edge.far_members.join("+") : edge.port || "?") + " ↔ " + (edge.members && edge.members.length ? edge.members.join("+") : "?");
+          parts.push(svg("text", { x: (lx + w / 2 + 8).toFixed(1), y: (mid + 1.5).toFixed(1), fill: "var(--muted)", "font-size": 10 }, ["ports " + ends + (bits.length ? " · " + bits.filter((b) => !/^port /.test(b)).join(" · ") : "")]));
+        } else if (bits.length) {
           parts.push(svg("text", {
-            x: ((x1 + x2) / 2).toFixed(1),
+            x: lx.toFixed(1),
             y: (mid - 6).toFixed(1),
             fill: "var(--muted)",
             "font-size": 10,
@@ -1393,13 +1406,14 @@
         }
         parts.push(svg("g", {}, group));
       });
+      const zoom = 1.45;
       return svg("svg", {
-        viewBox: "0 0 " + Math.max(320, Math.ceil(maxX + pad * 2)) + " " + Math.max(150, Math.ceil(maxY + pad * 2)),
+        viewBox: "0 0 " + Math.max(320, Math.ceil((maxX + pad * 2) * zoom)) + " " + Math.max(150, Math.ceil((maxY + pad * 2) * zoom)),
         class: "topo",
         role: "img",
         "aria-label": topologyLabel(sw),
         "font-family": "Segoe UI, Avenir Next, sans-serif",
-      }, parts);
+      }, [svg("g", { transform: "scale(" + zoom + ")" }, parts)]);
     }
 
     function portStrip(flags, label) {
