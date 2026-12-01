@@ -280,6 +280,7 @@
     .ov-chassis { width: 100%; max-width: 260px; margin-top: 8px; }
     .ov-chassis svg { width: 100%; height: auto; display: block; }
     .cs-bars { width: 100%; height: 72px; display: block; }
+    .ov-cs .cs-bars { height: 48px; margin-top: 10px; }
     .cs-bars rect { fill: var(--port-idle); }
     .cs-bars rect.on { fill: var(--cyan); filter: drop-shadow(0 0 3px rgba(62, 224, 240, 0.55)); }
     .cs-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -2584,6 +2585,24 @@
       ]);
     }
 
+    function renderOverviewCrowdsec(src) {
+      if (!src || !src.configured || !src.ok) return quietBlock("/crowdsec", "CrowdSec", src || {}, "ov-storage");
+      const counts = src.counts || {};
+      const cell = (value, label) => el("div", { class: "ov-cell" }, [el("b", {}, [value == null ? "–" : Number(value).toLocaleString()]), el("span", {}, [label])]);
+      const kids = [ovHead("CrowdSec")];
+      const cells = [];
+      if (src.decisions_known) cells.push(cell(counts.local || 0, "Local bans"), cell(counts.community || 0, "Community"));
+      if (src.alerts_known) cells.push(cell(counts.alerts || 0, "Alerts 24h"), cell(counts.machines || 0, "Servers"));
+      if (cells.length) kids.push(el("div", { class: "ov-counts" }, cells));
+      if (src.alerts_known) {
+        kids.push(csBars(src.timeline));
+        const top = (src.scenarios || [])[0];
+        const chips = [top ? ovChip("Top", String(top.name).split("/").pop() + " ×" + top.count) : null, (src.countries || [])[0] ? ovChip("From", src.countries[0].name) : null].filter(Boolean);
+        if (chips.length) kids.push(el("div", { class: "ov-chips" }, chips));
+      }
+      return el("a", { class: "panel ov ov-cs", href: "/crowdsec" }, kids);
+    }
+
     function renderOverview(data) {
       const sources = data.sources || {};
       return el("div", { class: "overview" }, [
@@ -2592,6 +2611,7 @@
         renderOverviewWireless(sources.unifi || {}),
         renderOverviewDns(data),
         renderOverviewStorage(sources.unas || {}),
+        renderOverviewCrowdsec(sources.crowdsec || {}),
       ]);
     }
 
