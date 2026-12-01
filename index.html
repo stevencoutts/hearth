@@ -1293,7 +1293,7 @@
         const own = nodeWidth(byId.get(id));
         const sub = subtree(id);
         const kidsWidth = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
-        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: nodeH });
+        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: byId.get(id).kind === "gateway" ? 58 : nodeH });
         let cursor = left + Math.max(0, (sub - kidsWidth) / 2);
         kids.forEach((kid) => {
           place(kid, cursor, depth + 1);
@@ -1309,7 +1309,7 @@
       nodes.forEach((node) => {
         if (pos.has(node.id)) return;
         const own = nodeWidth(node);
-        pos.set(node.id, { x: left, y: 0, w: own, h: nodeH });
+        pos.set(node.id, { x: left, y: 0, w: own, h: node.kind === "gateway" ? 58 : nodeH });
         left += own + gap;
       });
       let maxX = 0;
@@ -1464,6 +1464,24 @@
       ]);
     }
 
+    function withFirewall(sw, fw) {
+      // A switch whose uplink the controller cannot name is plugged into the firewall.
+      const orphans = (sw.nodes || []).filter((n) => n.kind === "switch" && /upstream not listed/.test(n.uplink_note || ""));
+      if (!orphans.length || !fw || !fw.configured) return sw;
+      const nodes = Array.isArray(fw.nodes) ? fw.nodes : [];
+      const active = nodes.find((n) => String(n.role || "").toLowerCase() === "master") || nodes[0] || {};
+      const name = active.name || fw.host || "OPNsense";
+      const gw = { id: "opnsense", kind: "gateway", name, model: nodes.length > 1 ? "OPNsense · HA pair" : "OPNsense firewall", state: fw.ok ? (active.role || "Online") : "Down", tone: fw.ok ? "ok" : "bad", clients: null, ports: null, strip: [], uplink_note: "" };
+      const edges = (sw.edges || []).slice();
+      const ids = new Set(orphans.map((n) => n.id));
+      orphans.forEach((n) => {
+        const mbps = Number((/(\d+)\s*Mb\/s/.exec(n.uplink_note) || [])[1]);
+        edges.push({ from: "opnsense", to: n.id, speed: mbps || undefined });
+      });
+      const fixed = (sw.nodes || []).map((n) => (ids.has(n.id) ? Object.assign({}, n, { uplink_note: n.uplink_note.replace(/ · upstream not listed/, "").replace(/( · \d+ Mb\/s)?$/, "$1 → " + name) }) : n));
+      return Object.assign({}, sw, { nodes: [gw].concat(fixed), edges });
+    }
+
     function renderSwitching(data) {
       const src = data.sources.unifi;
       if (!src.configured || !src.ok) return idlePanel(src, "Switching · UniFi");
@@ -1483,7 +1501,7 @@
       }
       board.append(el("section", { class: "panel topology" }, [
         el("div", { class: "panel-head" }, [el("h2", {}, ["Topology"]), el("p", { class: "host" }, ["Uplink edges the controller reported"])]),
-        topologySvg(sw),
+        topologySvg(withFirewall(sw, data.sources.opnsense)),
       ]));
       return board;
     }
