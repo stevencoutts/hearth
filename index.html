@@ -190,6 +190,56 @@
     .topology { min-height: 0; display: flex; flex-direction: column; }
     .topology .topo { width: 100%; flex: 1; min-height: 240px; }
     .nodes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .nd-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-bottom: 10px; padding: 8px 14px; border: 1px solid var(--hair); background: linear-gradient(90deg, var(--wash), transparent); }
+    .nd-strip .nd-pulse { display: inline-flex; align-items: center; gap: 9px; color: var(--cyan); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; }
+    .nd-strip .nd-pulse.warn { color: var(--warn); }
+    .nd-strip .nd-pulse.bad { color: var(--bad); }
+    .nd-strip .ov-dot { width: 8px; height: 8px; }
+    .nd-stat { color: var(--muted); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .nd-stat b { margin-left: 6px; color: var(--ink); font-size: 13px; font-weight: 560; letter-spacing: 0.02em; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .panel.node { position: relative; overflow: hidden; background-image: radial-gradient(120% 90% at 100% 0%, var(--glow-a), transparent 55%); }
+    .panel.node::before { content: ""; position: absolute; top: 0; left: 0; width: 18px; height: 18px; border-top: 2px solid var(--cyan); border-left: 2px solid var(--cyan); opacity: 0.85; pointer-events: none; }
+    .panel.node::after { content: ""; position: absolute; top: 0; left: -40%; width: 40%; height: 1px; background: linear-gradient(90deg, transparent, var(--cyan), transparent); animation: nd-sweep 7s linear infinite; pointer-events: none; }
+    @keyframes nd-sweep { from { left: -40%; } to { left: 100%; } }
+    @media (prefers-reduced-motion: reduce) { .panel.node::after { animation: none; } }
+    .nd-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .nd-top .node-name { font-size: 22px; letter-spacing: 0.01em; overflow-wrap: anywhere; }
+    .nd-top .host { margin-top: 4px; }
+    .nd-role { flex: none; display: inline-flex; align-items: center; gap: 9px; padding: 5px 12px; border: 1px solid currentColor; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; letter-spacing: 0.2em; text-transform: uppercase; background: var(--wash); box-shadow: 0 0 14px -4px currentColor; }
+    .nd-role.ok { color: var(--cyan); }
+    .nd-role.warn { color: var(--warn); }
+    .nd-role.bad { color: var(--bad); }
+    .nd-role.idle { color: var(--idle); box-shadow: none; }
+    .nd-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 26px; align-items: center; margin-top: 14px; }
+    .nd-gauges { display: flex; gap: 14px; }
+    .nd-gauge { position: relative; width: 92px; text-align: center; color: var(--cyan); }
+    .nd-gauge.warn { color: var(--warn); }
+    .nd-gauge.bad { color: var(--bad); }
+    .nd-gauge.idle { color: var(--idle); }
+    .nd-gauge svg { width: 92px; height: 92px; display: block; transform: rotate(-90deg); }
+    .nd-gauge circle { fill: none; }
+    .nd-gauge .ticks { stroke: var(--hair); stroke-width: 3; }
+    .nd-gauge .back { stroke: var(--port-idle); stroke-width: 6; }
+    .nd-gauge .arc { stroke: currentColor; stroke-width: 6; filter: drop-shadow(0 0 4px currentColor); }
+    .nd-gv { position: absolute; left: 0; right: 0; top: 0; height: 92px; display: grid; place-items: center; }
+    .nd-gv b { color: var(--ink); font-size: 17px; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .nd-gl { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; }
+    .nd-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .nd-tile { min-width: 0; padding: 8px 12px 9px; border: 1px solid var(--hair-soft); background: var(--wash); }
+    .nd-tile i { display: block; color: var(--muted); font-style: normal; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; }
+    .nd-tile b { display: block; margin-top: 3px; color: var(--cyan); font-size: 22px; line-height: 1.1; font-weight: 500; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .nd-tile .unit { margin: 3px 0 0; }
+    .nd-pips { display: flex; gap: 4px; margin-top: 7px; }
+    .nd-pips s { width: 22px; height: 6px; background: var(--port-idle); text-decoration: none; }
+    .nd-pips s.on { background: var(--cyan); box-shadow: 0 0 6px rgba(62, 224, 240, 0.6); }
+    .nd-bar { height: 5px; margin-top: 8px; background: var(--port-idle); overflow: hidden; }
+    .nd-bar em { display: block; height: 100%; min-width: 2px; background: linear-gradient(90deg, rgba(62, 224, 240, 0.25), var(--cyan)); box-shadow: 0 0 8px var(--cyan); }
+    .nd-load { display: flex; align-items: flex-end; gap: 4px; height: 16px; margin-top: 6px; }
+    .nd-load s { flex: none; width: 14px; background: linear-gradient(0deg, rgba(62, 224, 240, 0.25), var(--cyan)); text-decoration: none; min-height: 2px; }
+    @media (max-width: 760px) {
+      .nd-body { grid-template-columns: 1fr; }
+      .nd-gauges { justify-content: space-between; }
+    }
     .node-name { margin: 0; font-size: 16px; font-weight: 560; }
     .node-role { margin: 6px 0 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 22px; letter-spacing: 0.12em; text-transform: uppercase; }
     .node-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin-top: 12px; }
@@ -887,36 +937,95 @@
       return panel;
     }
 
-    function nodeStat(label, value, unit) {
-      return el("div", {}, [
-        el("i", {}, [label]),
-        el("b", {}, [value || "–"]),
-        unit ? el("p", { class: "unit" }, [unit]) : "",
+    function ndGauge(label, text, pct) {
+      const r = 34;
+      const c = 2 * Math.PI * r;
+      const tone = pct == null ? "idle" : loadTone(pct);
+      const arc = pct == null ? 0 : Math.max(2, (pct / 100) * c);
+      return el("div", { class: "nd-gauge " + tone, role: "img", "aria-label": label + " " + (text || "unknown") }, [
+        svg("svg", { viewBox: "0 0 80 80", "aria-hidden": "true" }, [
+          svg("circle", { class: "ticks", cx: 40, cy: 40, r: 38.5, "stroke-dasharray": "1.2 3.6" }),
+          svg("circle", { class: "back", cx: 40, cy: 40, r }),
+          svg("circle", { class: "arc", cx: 40, cy: 40, r, "stroke-dasharray": arc.toFixed(1) + " " + c.toFixed(1) }),
+        ]),
+        el("div", { class: "nd-gv" }, [el("b", {}, [text || "–"])]),
+        el("span", { class: "nd-gl" }, [label]),
       ]);
     }
 
+    function ndTile(label, value, unit, extra) {
+      return el("div", { class: "nd-tile" }, [el("i", {}, [label]), el("b", {}, [value || "–"]), unit ? el("p", { class: "unit" }, [unit]) : "", extra || ""]);
+    }
+
+    function ndNumber(text) {
+      const n = parseInt(String(text == null ? "" : text).replace(/[^\d]/g, ""), 10);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function ndStrip(nodes) {
+      const live = nodes.filter((n) => n && n.ok);
+      const masters = live.filter((n) => String(n.role || "").toLowerCase() === "master");
+      const backups = live.filter((n) => String(n.role || "").toLowerCase() === "backup");
+      const down = nodes.length - live.length;
+      let tone = "ok";
+      let text = live.length + (live.length === 1 ? " firewall online" : " firewalls online");
+      if (down) { tone = "bad"; text = down + (down === 1 ? " firewall not answering" : " firewalls not answering"); }
+      else if (nodes.length > 1) {
+        if (masters.length === 1 && backups.length >= 1) text = "HA pair healthy";
+        else { tone = "warn"; text = "HA roles need a look"; }
+      }
+      const kids = [el("span", { class: "nd-pulse " + tone }, [el("i", { class: "ov-dot " + tone }), text])];
+      if (masters.length === 1 && nodes.length > 1) kids.push(el("span", { class: "nd-stat" }, ["Active", el("b", {}, [masters[0].name || masters[0].address || "—"])]));
+      const states = live.map((n) => ndNumber(n.states)).filter((n) => n != null);
+      if (states.length) kids.push(el("span", { class: "nd-stat" }, ["States", el("b", {}, [states.reduce((a, b) => a + b, 0).toLocaleString()])]));
+      const gw = live.map((n) => /^(\d+)\s*\/\s*(\d+)/.exec(String(n.gateways || ""))).filter(Boolean);
+      if (gw.length) kids.push(el("span", { class: "nd-stat" }, ["Gateways up", el("b", {}, [gw.reduce((a, m) => a + Number(m[1]), 0) + "/" + gw.reduce((a, m) => a + Number(m[2]), 0)])]));
+      return el("div", { class: "nd-strip" }, kids);
+    }
+
     function nodeCard(node) {
-      const kids = [el("h2", {}, [node.label || "Firewall"])];
-      kids.push(el("p", { class: "node-name" }, [node.name || node.address || "—"]));
       const notes = [];
       if (node.address && node.name && node.address !== node.name) notes.push(node.address);
       if (node.version) notes.push(node.version);
-      if (notes.length) kids.push(el("p", { class: "host" }, [notes.join(" · ")]));
+      const title = [el("h2", {}, [node.label || "Firewall"]), el("p", { class: "node-name" }, [node.name || node.address || "—"])];
+      if (notes.length) title.push(el("p", { class: "host" }, [notes.join(" · ")]));
       if (!node.ok) {
-        kids.push(el("p", { class: "warning" }, [node.hint || "No answer"]));
-        return el("article", { class: "panel node caution" }, kids);
+        return el("article", { class: "panel node caution" }, [...title, el("p", { class: "warning" }, [node.hint || "No answer"])]);
       }
-      kids.push(el("p", { class: "node-role " + (node.role ? (node.role_tone || "ok") : "idle") }, [node.role || "–"]));
-      kids.push(el("div", { class: "node-grid" }, [
-        nodeStat("Gateways", node.gateways, node.gateways_unit),
-        nodeStat("CPU", node.cpu, ""),
-        nodeStat("Memory", node.memory, ""),
-        nodeStat("Disk", node.disk, ""),
-        nodeStat("Uptime", node.uptime, ""),
-        nodeStat("Load", node.load, node.load_unit),
-        nodeStat("States", node.states, node.states_unit),
-      ]));
-      return el("article", { class: "panel node" }, kids);
+      const role = el("span", { class: "nd-role " + (node.role ? (node.role_tone || "ok") : "idle") }, [
+        el("i", { class: "ov-dot " + (node.role ? (node.role_tone || "ok") : "idle") }),
+        node.role || "–",
+      ]);
+      const gauges = el("div", { class: "nd-gauges" }, [
+        ndGauge("CPU", node.cpu, pctOf(node.cpu)),
+        ndGauge("Memory", node.memory, pctOf(node.memory)),
+        ndGauge("Disk", node.disk, pctOf(node.disk)),
+      ]);
+      const gw = /^(\d+)\s*\/\s*(\d+)/.exec(String(node.gateways || ""));
+      let pips = "";
+      if (gw) {
+        pips = el("div", { class: "nd-pips" }, Array.from({ length: Math.min(12, Number(gw[2])) }, (_, i) => el("s", { class: i < Number(gw[1]) ? "on" : "" })));
+      }
+      const used = ndNumber(node.states);
+      const cap = ndNumber(String(node.states_unit || "").replace(/^.*?of\s*/i, ""));
+      const statesBar = used != null && cap ? el("div", { class: "nd-bar", role: "img", "aria-label": used + " of " + cap + " states" }, [el("em", { style: "width:" + Math.min(100, (used / cap) * 100).toFixed(2) + "%" })]) : "";
+      const loadMatch = /5m\s*([\d.]+).*?15m\s*([\d.]+)/.exec(String(node.load_unit || ""));
+      let loadBars = "";
+      if (loadMatch && Number.isFinite(parseFloat(node.load))) {
+        const vals = [parseFloat(node.load), parseFloat(loadMatch[1]), parseFloat(loadMatch[2])];
+        const top = Math.max(0.1, ...vals);
+        loadBars = el("div", { class: "nd-load", title: "1m, 5m, 15m load" }, vals.map((v) => el("s", { style: "height:" + Math.max(12, (v / top) * 100) + "%" })));
+      }
+      const tiles = el("div", { class: "nd-tiles" }, [
+        ndTile("Gateways", node.gateways, node.gateways_unit, pips),
+        ndTile("Uptime", node.uptime, ""),
+        ndTile("Load", node.load, loadMatch ? "5m " + loadMatch[1] + " · 15m " + loadMatch[2] : node.load_unit, loadBars),
+        ndTile("States", used != null ? used.toLocaleString() : node.states, cap ? "of " + cap.toLocaleString() : node.states_unit, statesBar),
+      ]);
+      return el("article", { class: "panel node" }, [
+        el("div", { class: "nd-top" }, [el("div", {}, title), role]),
+        el("div", { class: "nd-body" }, [gauges, tiles]),
+      ]);
     }
 
     function renderSecurity(data) {
@@ -924,7 +1033,10 @@
       if (!src.configured || !src.ok) return idlePanel(src, "Security · OPNsense");
       const board = el("div", { class: "board" });
       const nodes = Array.isArray(src.nodes) && src.nodes.length ? src.nodes : [];
-      if (nodes.length) board.append(el("div", { class: "nodes" }, nodes.map(nodeCard)));
+      if (nodes.length) {
+        board.append(ndStrip(nodes));
+        board.append(el("div", { class: "nodes" }, nodes.map(nodeCard)));
+      }
       const charts = src.charts || {};
       const meters = el("div", { class: "meters" });
       meters.append(chartCard("CPU", meterText(src, "CPU"), charts.cpu));
