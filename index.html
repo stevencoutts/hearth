@@ -209,6 +209,23 @@
     .wl-cs { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 8px; align-items: center; }
     .wl-cs b { color: var(--ink); font-size: 11px; font-weight: 500; text-align: right; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
     .wl-cs .ov-m-track i { background: linear-gradient(90deg, transparent, currentColor); box-shadow: 0 0 6px currentColor; }
+    .ad-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(540px, 1fr)); gap: 10px; align-items: start; }
+    .ad-card .nd-top .node-name { font-size: 20px; }
+    .ad-tiles { margin-top: 14px; }
+    .ad-tiles .nd-tile b { font-size: 16px; overflow-wrap: anywhere; }
+    .ad-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+    .ad-actions .ad-note { color: var(--faint); font-size: 11px; }
+    button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+    .ad-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hair); }
+    .ad-form label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; }
+    .ad-form label.wide, .ad-form .wide { grid-column: 1 / -1; }
+    .ad-form input { width: 100%; box-sizing: border-box; letter-spacing: 0; text-transform: none; font-size: 13px; }
+    .ad-form input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 8px -2px var(--cyan); }
+    .ad-form small { color: var(--faint); font-size: 10px; letter-spacing: 0.02em; text-transform: none; }
+    .ad-err { grid-column: 1 / -1; margin: 0; }
+    .ad-err:empty { display: none; }
+    .ad-toast { margin: 10px 0 0; padding: 8px 14px; border: 1px solid var(--cyan); background: var(--wash); color: var(--cyan); font-size: 12px; }
+    @media (max-width: 760px) { .ad-cards { grid-template-columns: 1fr; } .ad-form { grid-template-columns: 1fr; } }
     .firewall-throughput .spark { height: 200px; }
     .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
     .legend .in { color: var(--cyan); }
@@ -3040,100 +3057,169 @@
       "/storage": renderStorage,
     };
 
-    function field(name, label, type) {
-      return el("label", { "data-field": name }, [label, el("input", { name, type: type || "text", autocomplete: "off" })]);
+    const ADMIN_APPS = {
+      unifi: {
+        blurb: "Switching and wireless",
+        urlHint: "unifi.lan or https://192.168.1.1",
+        fields: [
+          ["site", "Site", "text", "default", "Leave empty for the default site"],
+          ["api_key", "API key", "password", "", "Network app → Settings → Control Plane → Integrations → Create API key"],
+          ["user", "Username", "text", "", "Only if you have no API key"],
+          ["password", "Password", "password", "", "Only if you have no API key"],
+        ],
+      },
+      opnsense: {
+        blurb: "Firewalls, gateways and high availability",
+        urlHint: "fw.lan",
+        fields: [
+          ["key", "API key", "password", "", "System → Access → Users → your user → API keys → +"],
+          ["secret", "API secret", "password", "", "Downloaded once with the key, keep it safe"],
+        ],
+      },
+      unas: {
+        blurb: "Storage and drive health",
+        urlHint: "unas.lan",
+        fields: [
+          ["api_key", "API key", "password", "", "UniFi Drive → Settings → Control Plane → Integrations"],
+          ["user", "Username", "text", "", "Only if you have no API key"],
+          ["password", "Password", "password", "", "Only if you have no API key"],
+        ],
+      },
+      pihole: {
+        blurb: "Blocking, lists and local DNS",
+        urlHint: "pihole.lan",
+        fields: [
+          ["password", "App password (v6)", "password", "", "Settings → Web interface / API → Configure app password"],
+          ["api_key", "API token (v5)", "password", "", "Settings → API → Show API token. Only for Pi-hole v5"],
+        ],
+      },
+      crowdsec: {
+        blurb: "Decisions, alerts and per-server detail",
+        urlHint: "crowdsec.lan:8080 (the central Local API)",
+        fields: [
+          ["api_key", "Bouncer key", "password", "", "cscli bouncers add hearth. Reads active decisions"],
+          ["user", "Machine ID", "text", "", "cscli machines add hearth --password …. Reads 24h of alerts"],
+          ["password", "Machine password", "password", "", "Needed with the machine ID"],
+        ],
+      },
+    };
+    const adminState = { open: "", confirm: "", data: null, notice: "", error: "" };
+
+    function adminStatus(item) {
+      if (!item.configured) return { tone: "idle", text: "Not set" };
+      const src = statusData && statusData.sources && statusData.sources[item.app];
+      if (!src) return { tone: "idle", text: "Saved" };
+      return src.ok ? { tone: "ok", text: "Connected" } : { tone: "bad", text: "Unreachable" };
+    }
+
+    function adminForm(item) {
+      const spec = ADMIN_APPS[item.app];
+      const form = el("form", { class: "ad-form" });
+      const url = el("input", { name: "url", type: "text", autocomplete: "off", placeholder: spec.urlHint, value: item.host || "", required: "required" });
+      form.append(el("label", { class: "wide" }, ["URL", url]));
+      spec.fields.forEach(([name, label, type, placeholder, hint]) => {
+        form.append(el("label", {}, [label, el("input", { name, type, autocomplete: "off", placeholder: placeholder || (item.configured && type === "password" ? "Unchanged secrets are not shown" : ""), spellcheck: "false" }), hint ? el("small", {}, [hint]) : ""]));
+      });
+      const err = el("p", { class: "error ad-err" }, [adminState.error]);
+      const save = el("button", { type: "submit" }, [item.configured ? "Save changes" : "Connect"]);
+      const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+      cancel.addEventListener("click", () => { adminState.open = ""; adminState.error = ""; drawAdmin(); });
+      form.append(el("div", { class: "ad-actions wide" }, [save, cancel, el("span", { class: "ad-note" }, ["Saving replaces this connection, so re-enter its secret."])]), err);
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const body = {};
+        form.querySelectorAll("input").forEach((input) => { body[input.name] = input.value; });
+        save.disabled = true;
+        save.textContent = "Saving…";
+        try {
+          const response = await fetch("/api/admin/" + item.app, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || "Could not save");
+          adminState.open = "";
+          adminState.error = "";
+          adminState.notice = ADMIN_LABEL(item.app) + " saved. Hearth will check it on the next poll.";
+          await loadAdmin();
+        } catch (e) {
+          adminState.error = e.message;
+          err.textContent = e.message;
+          save.disabled = false;
+          save.textContent = item.configured ? "Save changes" : "Connect";
+        }
+      });
+      return form;
+    }
+
+    function ADMIN_LABEL(app) {
+      const item = adminState.data && adminState.data.connections.find((c) => c.app === app);
+      return item ? item.label : app;
+    }
+
+    function adminCard(item) {
+      const spec = ADMIN_APPS[item.app] || { blurb: "" };
+      const st = adminStatus(item);
+      const open = adminState.open === item.app;
+      const edit = el("button", { type: "button" }, [open ? "Close" : item.configured ? "Edit" : "Set up"]);
+      edit.addEventListener("click", () => { adminState.open = open ? "" : item.app; adminState.confirm = ""; adminState.error = ""; drawAdmin(); });
+      const actions = [edit];
+      if (item.configured) {
+        if (adminState.confirm === item.app) {
+          const yes = el("button", { type: "button", class: "danger" }, ["Confirm remove"]);
+          const no = el("button", { type: "button", class: "ghost" }, ["Keep"]);
+          yes.addEventListener("click", async () => {
+            await fetch("/api/admin/" + item.app, { method: "DELETE" });
+            adminState.confirm = "";
+            adminState.notice = item.label + " removed.";
+            await loadAdmin();
+          });
+          no.addEventListener("click", () => { adminState.confirm = ""; drawAdmin(); });
+          actions.push(yes, no);
+        } else {
+          const rm = el("button", { type: "button", class: "ghost" }, ["Remove"]);
+          rm.addEventListener("click", () => { adminState.confirm = item.app; adminState.open = ""; drawAdmin(); });
+          actions.push(rm);
+        }
+      }
+      return el("article", { class: "panel node ad-card" + (st.tone === "bad" ? " caution" : "") + (open ? " open" : "") }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, [spec.blurb]), el("p", { class: "node-name" }, [item.label])]),
+          el("span", { class: "nd-role " + st.tone }, [el("i", { class: "ov-dot " + st.tone }), st.text]),
+        ]),
+        el("div", { class: "nd-tiles ad-tiles" }, [
+          ndTile("Host", item.host || "–", ""),
+          ndTile("Secret", item.configured ? item.secret : "–", item.configured ? "stored on this host" : "nothing stored"),
+        ]),
+        el("div", { class: "ad-actions" }, actions),
+        open ? adminForm(item) : "",
+      ]);
+    }
+
+    function drawAdmin() {
+      const root = document.querySelector("#admin-root");
+      const data = adminState.data;
+      if (!root || !data) return;
+      const done = data.connections.filter((c) => c.configured).length;
+      root.replaceChildren(
+        el("div", { class: "nd-strip" }, [
+          el("span", { class: "nd-pulse " + (done === data.connections.length ? "ok" : "warn") }, [el("i", { class: "ov-dot " + (done === data.connections.length ? "ok" : "warn") }), done + " of " + data.connections.length + " connected"]),
+          el("span", { class: "nd-stat" }, [data.notice]),
+        ]),
+        adminState.notice ? el("p", { class: "ad-toast", role: "status" }, [adminState.notice]) : "",
+        el("div", { class: "ad-cards" }, data.connections.map(adminCard)),
+      );
     }
 
     async function loadAdmin() {
       const response = await fetch("/api/admin", { cache: "no-store" });
-      const data = await response.json();
-      const list = document.querySelector("#connections");
-      const notice = document.querySelector("#notice");
-      if (!list) return;
-      notice.textContent = data.notice;
-      list.replaceChildren(el("h2", {}, ["Connections"]));
-      for (const item of data.connections) {
-        const row = el("div", { class: "conn" }, [
-          el("div", {}, [
-            el("div", { class: "nm" }, [item.label]),
-            el("div", { class: "meta" }, [item.host || "not set"]),
-          ]),
-          el("div", { class: "secret" }, [item.secret]),
-          el("button", { class: "ghost", type: "button", "data-remove": item.app }, ["Remove"]),
-        ]);
-        list.append(row);
-      }
-      list.querySelectorAll("[data-remove]").forEach((button) => {
-        button.addEventListener("click", async () => {
-          await fetch("/api/admin/" + button.getAttribute("data-remove"), { method: "DELETE" });
-          await loadAdmin();
-        });
-      });
+      adminState.data = await response.json();
+      drawAdmin();
     }
 
     function renderAdmin() {
-      const form = el("form", {}, [
-        el("h2", {}, ["Add or update"]),
-        el("label", {}, ["App", el("select", { name: "app" }, [
-          el("option", { value: "unifi" }, ["UniFi"]),
-          el("option", { value: "opnsense" }, ["OPNsense"]),
-          el("option", { value: "unas" }, ["UNAS Pro"]),
-          el("option", { value: "pihole" }, ["Pi-hole"]),
-          el("option", { value: "crowdsec" }, ["CrowdSec"]),
-        ])]),
-        field("url", "URL"),
-        field("site", "Site"),
-        field("api_key", "API key", "password"),
-        field("key", "API key", "password"),
-        field("secret", "API secret", "password"),
-        field("user", "Username"),
-        field("password", "Password", "password"),
-        el("p", { class: "error", id: "form-error" }),
-        el("button", { type: "submit" }, ["Save connection"]),
-      ]);
-      const panel = el("section", { class: "panel" }, [
-        el("p", { class: "notice", id: "notice" }, ["Anyone who can open this port can change these keys."]),
-        el("div", { id: "connections" }),
-        form,
-      ]);
-      page.replaceChildren(panel);
-      const show = () => {
-        const app = form.app.value;
-        for (const name of ["site", "api_key", "key", "secret", "user", "password"]) {
-          form.querySelector('[data-field="' + name + '"]').hidden = true;
-        }
-        const visible = app === "opnsense" ? ["key", "secret"] : app === "unas" ? ["api_key", "user", "password"] : app === "pihole" ? ["password", "api_key"] : app === "crowdsec" ? ["api_key", "user", "password"] : ["site", "api_key", "user", "password"];
-        for (const name of visible) form.querySelector('[data-field="' + name + '"]').hidden = false;
-        const passwordLabel = form.querySelector('[data-field="password"]');
-        if (passwordLabel && passwordLabel.firstChild) passwordLabel.firstChild.textContent = app === "pihole" ? "App password" : app === "crowdsec" ? "Machine password" : "Password";
-        const keyLabel = form.querySelector('[data-field="api_key"]');
-        if (keyLabel && keyLabel.firstChild) keyLabel.firstChild.textContent = app === "crowdsec" ? "Bouncer key" : "API key";
-        const userLabel = form.querySelector('[data-field="user"]');
-        if (userLabel && userLabel.firstChild) userLabel.firstChild.textContent = app === "crowdsec" ? "Machine ID" : "Username";
-      };
-      form.app.addEventListener("change", show);
-      show();
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const app = form.app.value;
-        const body = { url: form.url.value };
-        for (const input of form.querySelectorAll("input")) {
-          if (!input.closest("label").hidden) body[input.name] = input.value;
-        }
-        const response = await fetch("/api/admin/" + app, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        const payload = await response.json();
-        document.querySelector("#form-error").textContent = response.ok ? "" : (payload.error || "Could not save");
-        if (response.ok) {
-          form.reset();
-          form.app.value = app;
-          show();
-          await loadAdmin();
-        }
-      });
+      adminState.open = "";
+      adminState.confirm = "";
+      adminState.notice = "";
+      adminState.error = "";
+      page.replaceChildren(el("div", { class: "board", id: "admin-root" }));
       loadAdmin();
     }
 
