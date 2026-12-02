@@ -1294,6 +1294,8 @@
       }).join(". ");
     }
 
+    const shortNode = (node) => node.kind === "gateway" || node.kind === "device";
+
     function topologySvg(sw) {
       const nodes = sw.nodes || [];
       const edges = sw.edges || [];
@@ -1301,13 +1303,21 @@
       const byId = new Map(nodes.map((node) => [node.id, node]));
       const children = new Map(nodes.map((node) => [node.id, []]));
       const childIds = new Set();
+      const sides = new Map(); // devices on fast links sit beside their switch, not below it
+      const sideGap = 104;
       edges.forEach((edge) => {
         if (!byId.has(edge.from) || !byId.has(edge.to) || edge.from === edge.to) return;
+        if (byId.get(edge.to).kind === "device") {
+          sides.set(edge.from, (sides.get(edge.from) || []).concat(edge.to));
+          childIds.add(edge.to);
+          return;
+        }
         children.get(edge.from).push(edge.to);
         childIds.add(edge.to);
       });
       children.forEach((kids) => kids.sort((a, b) => String(byId.get(a).name).localeCompare(String(byId.get(b).name))));
       const roots = nodes.filter((node) => !childIds.has(node.id)).map((node) => node.id);
+      const sideWidth = (id) => (sides.get(id) || []).reduce((sum, d) => sum + sideGap + nodeWidth(byId.get(d)), 0);
       roots.sort((a, b) => {
         const rank = (id) => (children.get(id).length ? 0 : 1);
         if (rank(a) !== rank(b)) return rank(a) - rank(b);
@@ -1321,12 +1331,9 @@
         if (widthOf.has(id)) return widthOf.get(id);
         const kids = children.get(id) || [];
         const own = nodeWidth(byId.get(id));
-        if (!kids.length) {
-          widthOf.set(id, own);
-          return own;
-        }
-        const inner = kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1);
-        const width = Math.max(own, inner);
+        const side = sideWidth(id);
+        const inner = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
+        const width = Math.max(own + side, inner, kids.length ? (inner + own) / 2 + side : 0);
         widthOf.set(id, width);
         return width;
       }
@@ -1334,13 +1341,22 @@
       function place(id, left, depth) {
         const kids = children.get(id) || [];
         const own = nodeWidth(byId.get(id));
-        const sub = subtree(id);
         const kidsWidth = kids.length ? kids.reduce((sum, kid) => sum + subtree(kid), 0) + gap * (kids.length - 1) : 0;
-        pos.set(id, { x: left + (sub - own) / 2, y: depth * rowH, w: own, h: byId.get(id).kind === "gateway" ? 58 : nodeH });
-        let cursor = left + Math.max(0, (sub - kidsWidth) / 2);
+        let cursor = left + Math.max(0, (own - kidsWidth) / 2);
         kids.forEach((kid) => {
           place(kid, cursor, depth + 1);
           cursor += subtree(kid) + gap;
+        });
+        // centre a switch over its children's boxes; side devices don't count, so branches stay close
+        const mid = (kid) => pos.get(kid).x + pos.get(kid).w / 2;
+        const x = kids.length ? Math.max(left, (mid(kids[0]) + mid(kids[kids.length - 1])) / 2 - own / 2) : left;
+        const h = shortNode(byId.get(id)) ? 58 : nodeH;
+        pos.set(id, { x, y: depth * rowH, w: own, h });
+        let beside = x + own;
+        (sides.get(id) || []).forEach((d) => {
+          const w = nodeWidth(byId.get(d));
+          pos.set(d, { x: beside + sideGap, y: depth * rowH + (h - 58) / 2, w, h: 58 });
+          beside += sideGap + w;
         });
       }
       let left = 0;
@@ -1352,8 +1368,14 @@
       nodes.forEach((node) => {
         if (pos.has(node.id)) return;
         const own = nodeWidth(node);
-        pos.set(node.id, { x: left, y: 0, w: own, h: node.kind === "gateway" ? 58 : nodeH });
+        pos.set(node.id, { x: left, y: 0, w: own, h: shortNode(node) ? 58 : nodeH });
         left += own + gap;
+      });
+      // the HA partner sits close to the primary, not out past the whole tree
+      (sw.links || []).forEach((link) => {
+        const a = pos.get(link.from);
+        const b = pos.get(link.to);
+        if (link.ha && a && b) b.x = a.x + a.w + 120;
       });
       let maxX = 0;
       let maxY = 0;
@@ -1367,15 +1389,30 @@
         const parent = pos.get(edge.from);
         const childBox = pos.get(edge.to);
         if (!parent || !childBox) return;
-        const x1 = pad + parent.x + parent.w / 2;
-        const y1 = pad + parent.y + parent.h;
-        const x2 = pad + childBox.x + childBox.w / 2;
-        const y2 = pad + childBox.y;
-        const mid = (y1 + y2) / 2;
         const child = byId.get(edge.to);
         let color = toneColor("ok");
         if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
         else if (edge.down) color = toneColor("warn");
+        if (child.kind === "device") {
+          const xa = pad + parent.x + parent.w;
+          const xb = pad + childBox.x;
+          const y = pad + childBox.y + childBox.h / 2;
+          const cx = (xa + xb) / 2;
+          const text = (t, dy) => svg("text", { x: cx.toFixed(1), y: (y + dy).toFixed(1), fill: "var(--muted)", "font-size": 10, "text-anchor": "middle" }, [t]);
+          parts.push(svg("path", { d: "M " + xa.toFixed(1) + " " + y.toFixed(1) + " L " + xb.toFixed(1) + " " + y.toFixed(1), fill: "none", stroke: color, "stroke-width": 4, style: "filter: drop-shadow(0 0 3px " + color + ")" }));
+          parts.push(svg("rect", { x: (cx - 33).toFixed(1), y: (y - 9).toFixed(1), width: 66, height: 17, rx: 2, fill: "var(--node)", stroke: color, "stroke-width": 1 }));
+          parts.push(svg("text", { x: cx.toFixed(1), y: (y + 3.5).toFixed(1), fill: color, "font-size": 11, "font-weight": 600, "letter-spacing": "0.08em", "text-anchor": "middle" }, [edge.speed / 1000 + " GbE"]));
+          if (edge.port) parts.push(text("port " + edge.port, 23));
+          return;
+        }
+        const x2 = pad + childBox.x + childBox.w / 2;
+        const y2 = pad + childBox.y;
+        // start each branch a little toward its child, so sibling links don't pile up on one point
+        const centre = pad + parent.x + parent.w / 2;
+        const x1 = centre + Math.max(-45, Math.min(45, (x2 - centre) * 0.35));
+        const y1 = pad + parent.y + parent.h;
+        const leftward = x2 < centre - 1;
+        const mid = (y1 + y2) / 2;
         const lag = Number(edge.lag) > 1 ? Number(edge.lag) : 1;
         for (let k = 0; k < lag; k++) {
           const off = (k - (lag - 1) / 2) * 7;
@@ -1383,7 +1420,7 @@
             d: "M " + (x1 + off).toFixed(1) + " " + y1.toFixed(1) + " C " + (x1 + off).toFixed(1) + " " + mid.toFixed(1) + ", " + (x2 + off).toFixed(1) + " " + mid.toFixed(1) + ", " + (x2 + off).toFixed(1) + " " + y2.toFixed(1),
             fill: "none",
             stroke: color,
-            "stroke-width": lag > 1 ? 2.2 : 1.6,
+            "stroke-width": edge.speed >= 10000 ? 4 : lag > 1 ? 2.2 : 1.6,
             style: "filter: drop-shadow(0 0 3px " + color + ")",
           }));
         }
@@ -1400,7 +1437,7 @@
           parts.push(svg("rect", { x: (lx - w / 2).toFixed(1), y: (mid - 11).toFixed(1), width: w, height: 17, rx: 2, fill: "var(--node)", stroke: color, "stroke-width": 1 }));
           parts.push(svg("text", { x: lx.toFixed(1), y: (mid + 1.5).toFixed(1), fill: color, "font-size": 11, "font-weight": 600, "letter-spacing": "0.08em", "text-anchor": "middle" }, [label]));
           const ends = (edge.far_members && edge.far_members.length ? edge.far_members.join("+") : edge.port || "?") + " ↔ " + (edge.members && edge.members.length ? edge.members.join("+") : "?");
-          parts.push(svg("text", { x: (lx + w / 2 + 8).toFixed(1), y: (mid + 1.5).toFixed(1), fill: "var(--muted)", "font-size": 10 }, ["ports " + ends + (bits.length ? " · " + bits.filter((b) => !/^port /.test(b)).join(" · ") : "")]));
+          parts.push(svg("text", { x: (leftward ? lx - w / 2 - 8 : lx + w / 2 + 8).toFixed(1), "text-anchor": leftward ? "end" : "start", y: (mid + 1.5).toFixed(1), fill: "var(--muted)", "font-size": 10, stroke: "var(--node)", "stroke-width": 4, "paint-order": "stroke" }, ["ports " + ends + (bits.length ? " · " + bits.filter((b) => !/^port /.test(b)).join(" · ") : "")]));
         } else if (bits.length) {
           const stack = Array.isArray(edge.text);
           (stack ? bits : [bits.join(" · ")]).forEach((line, li, all) => parts.push(svg("text", {
@@ -1590,6 +1627,14 @@
       return Object.assign({}, sw, { nodes: fws.concat(fixed), edges, links });
     }
 
+    function withNas(sw, nas) {
+      if (!nas || !nas.ok) return sw;
+      const nodes = (sw.nodes || []).map((n) => (n.kind === "device" && /unas/i.test(n.name)
+        ? Object.assign({}, n, { model: nas.product + (nas.headline ? " · " + nas.headline + nas.unit : ""), tone: nas.tone, state: nas.status_label })
+        : n));
+      return Object.assign({}, sw, { nodes });
+    }
+
     function renderSwitching(data) {
       const src = data.sources.unifi;
       if (!src.configured || !src.ok) return idlePanel(src, "Switching · UniFi");
@@ -1609,7 +1654,7 @@
       }
       board.append(el("section", { class: "panel topology" }, [
         el("div", { class: "panel-head" }, [el("h2", {}, ["Topology"]), el("p", { class: "host" }, ["Uplink edges the controller reported"])]),
-        topologySvg(withFirewall(sw, data.sources.opnsense)),
+        topologySvg(withFirewall(withNas(sw, data.sources.unas), data.sources.opnsense)),
       ]));
       return board;
     }

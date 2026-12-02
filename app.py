@@ -1363,6 +1363,29 @@ def client_wired(client: dict) -> bool | None:
     return None
 
 
+def add_fast_links(graph: dict, devices: list) -> None:
+    """Hang whatever sits on a live 10 Gb/s switch port (a NAS, a server) off that switch in the topology."""
+    taken = set()
+    for edge in graph["edges"]:
+        taken.update((edge["from"], str(p)) for p in [edge.get("port"), *edge.get("far_members", [])])
+    names = {(a["sw"], a["port"]): a for a in graph["attachments"]}
+    for device in devices:
+        if not isinstance(device, dict) or device_kind(device) != "switch":
+            continue
+        key = device_id(device)
+        for entry in port_entries(device):
+            idx, speed = port_text(entry.get("port_idx")), link_speed(entry.get("speed"))
+            if not entry.get("up") or entry.get("is_uplink") or not speed or speed < 10000 or (key, idx) in taken:
+                continue
+            found = names.get((key, idx))
+            if not found or not found["name"]:
+                continue
+            ident = f"port:{key}:{idx}"
+            graph["nodes"].append({"id": ident, "name": found["name"], "model": found["ip"], "kind": "device", "state": "Online", "tone": "ok",
+                                   "clients": None, "ports_up": None, "ports": None, "uplink_note": "", "strip": []})
+            graph["edges"].append({"from": key, "to": ident, "port": idx, "speed": speed})
+
+
 def present_unifi(health: list, devices: list, clients: list, host: str, total: int | None = None) -> dict:
     by_sub = {}
     for item in health:
@@ -1412,8 +1435,10 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
             name, idx = str(entry.get("name") or "").strip(), port_text(entry.get("port_idx"))
             if name and idx and not re.fullmatch(r"(?i)port\s*\d+|sfp\+?\s*\d+|disabled", name):
                 key = device_id(device)
+                ip = next((a["ip"] for a in graph["attachments"] if a["sw"] == key and a["port"] == idx), "")
                 graph["attachments"] = [a for a in graph["attachments"] if not (a["sw"] == key and a["port"] == idx)]
-                graph["attachments"].append({"name": name, "ip": "", "sw": key, "port": idx})
+                graph["attachments"].append({"name": name, "ip": ip, "sw": key, "port": idx})
+    add_fast_links(graph, devices)
     access_points = []
     for item in devices:
         if not isinstance(item, dict) or device_kind(item) != "ap":
@@ -5240,6 +5265,9 @@ def self_test() -> None:
     tree = switching_graph([living, garage, office, conservatory, shelf, {"name": "Hall", "type": "uap", "state": 0}])
     parents = {edge["to"]: edge["from"] for edge in tree["edges"]}
     assert parents == {"bb": "aa", "cc": "bb", "dd": "aa"}
+    fast = {"edges": [], "nodes": [], "attachments": [{"name": "NAS", "ip": "", "sw": "aa", "port": "17"}]}
+    add_fast_links(fast, [{"type": "usw", "mac": "aa", "port_table": [{"port_idx": 17, "up": True, "speed": 10000}, {"port_idx": 1, "up": True, "speed": 1000}]}])
+    assert fast["edges"] == [{"from": "aa", "to": "port:aa:17", "port": "17", "speed": 10000}] and fast["nodes"][0]["name"] == "NAS"
     assert "speed" not in next(edge for edge in tree["edges"] if edge["to"] == "dd")
     assert next(edge for edge in tree["edges"] if edge["to"] == "cc")["speed"] == 2000
     assert next(edge for edge in tree["edges"] if edge["to"] == "cc")["port"] == "15"
