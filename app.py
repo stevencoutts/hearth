@@ -1992,8 +1992,10 @@ def switch_throughput(history: list[dict], bucket: str = "switches", total: bool
             )
         adapted.append({"t": sample["t"], "ifaces": ifaces})
     name, device = None, None
+    # A lone AP has nothing to add up, so it keeps its own name. Switches always read as a network total.
+    total = total and (len(latest) > 1 or bucket != "aps")
     if total:
-        # ponytail: sums every switch, so traffic crossing an uplink counts at both ends
+        # ponytail: sums every device in the bucket; switch traffic crossing an uplink counts at both ends
         for sample in adapted:
             parts = sample["ifaces"]
             if len(parts) < len(latest) or any(i["rx"] is None or i["tx"] is None for i in parts):
@@ -2001,7 +2003,8 @@ def switch_throughput(history: list[dict], bucket: str = "switches", total: bool
                 continue
             sample["ifaces"] = [{"id": "total", "name": "Network", "device": "", "physical": True,
                                  "rx": sum(i["rx"] for i in parts), "tx": sum(i["tx"] for i in parts)}]
-        name, device = "All switches", str(len(latest)) + " switches"
+        noun = "APs" if bucket == "aps" else "switches"
+        name, device = f"All {noun}", f"{len(latest)} {noun}"
     chosen = choose_iface(adapted)
     if not chosen:
         return None
@@ -2067,7 +2070,7 @@ def with_wireless_history(presented: dict) -> dict:
         )
     cleaned = dict(view)
     cleaned.pop("counters", None)
-    cleaned["throughput"] = switch_throughput(WIFI_HISTORY, "aps") if counters else None
+    cleaned["throughput"] = switch_throughput(WIFI_HISTORY, "aps", total=True) if counters else None
     if fresh or EXPERIENCE_HISTORY:
         cleaned["experience"] = experience_series(EXPERIENCE_HISTORY)
     presented["wireless"] = cleaned

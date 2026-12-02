@@ -473,6 +473,7 @@
     .ov-head h2 { flex: 1; margin: 0; border: 0; padding-bottom: 7px; }
     .ov-live { display: flex; align-items: center; gap: 8px; height: 22px; margin-top: -3px; min-width: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
     .ov-live b { color: var(--ink); font-weight: 560; }
+    .ov-live-name { padding: 1px 6px; border: 1px solid var(--hair); background: var(--wash); color: var(--ice); letter-spacing: 0.12em; }
     .ov-spark { width: 96px; height: 22px; display: block; color: var(--cyan); flex: none; }
     .ov-spark .line { fill: none; stroke: currentColor; stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
     .ov-spark .l1 { stroke: var(--ice); opacity: 0.65; }
@@ -2907,7 +2908,7 @@
       const text = [];
       if (chart.in_text) text.push("↓ ", el("b", {}, [chart.in_text]), " ");
       if (chart.out_text) text.push("↑ ", el("b", {}, [chart.out_text]));
-      return el("div", { class: "ov-live", title: chart.name || "" }, [el("span", {}, text), spark]);
+      return el("div", { class: "ov-live", title: [chart.name, chart.device].filter(Boolean).join(" · ") }, [chart.name ? el("span", { class: "ov-live-name" }, [chart.name]) : "", el("span", {}, text), spark]);
     }
 
     function ovHead(title, live) {
