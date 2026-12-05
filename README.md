@@ -8,11 +8,11 @@ Local Docker dashboard for UniFi, OPNsense, Pi-hole, and UNAS Pro. A background 
 
 - **Overview** (`/` and `/overview`) — Security, Switching, Wireless, DNS & DHCP, and Storage share one two-column grid of equal cells. Each block opens its page. Firewalls stack inside Security. Below 860px the board is one column. Security shows each firewall’s hostname, MASTER/BACKUP, and a few live readings. Switching shows how many UniFi switches are online. Wireless shows access points, clients, and the four experience counts. DNS shows dnsmasq leases, host records, and reservations, plus Pi-hole blocking and blocked percent when Pi-hole is configured. Storage shows pool use and a small chassis. No credentials stays “not set”. A failed poll marks that block only.
 - **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table. Gateway delay, interfaces, high availability, and the live firewall log follow.
-- **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them.
+- **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them. Links between switches are colour-coded on the port grid and listed under each card. Hover or tab to a port for its link speed and duplex, PoE draw, live rate and load with a graph of the last few minutes, total traffic, and every client on it (name, IP, MAC, vendor, VLAN, connected time). A thin bar under each port shows its load and turns orange at half the link speed. The topology finds the ports each firewall uses from the firewalls' own interface MACs, then from port names and addresses.
 - **Wireless** (`/wireless`) — UniFi wireless client count, then a full-width Network experience chart (bars about 96px tall) of every wireless client that reported a signal. Access-point rows stay the same height and show a small Ubiquiti CDN photo when the model is U7PG2 (UAP-AC-Pro) or UAL6 (U6 Lite). Clicking a row opens that snapshot: firmware, radios, uplink, and clients. Restart is the only action; this controller's device API accepts only RESTART.
 - **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. One section at a time: records, DHCP reservations, ranges, forwards, and active leases. Records and reservations are the same host overrides; a reservation is a host that has a MAC. Add, edit, and delete those four, and turn a lease into a reservation. Leases themselves stay read-only. Turned off or not installed stays an empty state with no add buttons. Writes go to the configured firewall, then the poller refreshes the snapshot. The API key needs Services: Dnsmasq DNS/DHCP. Pi-hole is its own section under that: blocking on or off, query and blocked counts from the latest snapshot, allow and deny lists, and local DNS records when that API exists. No Pi-hole configured stays a quiet empty state.
 - **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. A chassis about 560px wide draws the screen on the left, bays 1–3 across the top, the RJ45 and SFP+ ports at the top right, and bays 4–7 along the bottom. Healthy bays glow green. A port glows green only when the stored device-info snapshot says that interface is connected. Bay slots are stored with the snapshot.
-- **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, UNAS Pro, and Pi-hole connections. Pi-hole takes a base URL and either a v6 app password or a v5 API key.
+- **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, UNAS Pro, and Pi-hole connections. Pi-hole takes a base URL and either a v6 app password or a v5 API key. Shows where alerts go, with a Send test button, and Sign out when an admin password is set.
 
 A console with no credentials stays unconfigured. If one console is unreachable, that page says so and the others still render. UniFi's WAN health subsystem does not mark the UniFi card bad or raise the header when it is not ok or unknown. An offline UniFi device or an OPNsense gateway that is down still shows as Degraded, and a failed UniFi poll still shows as Needs a look. A Pi-hole or CrowdSec that cannot be reached turns an otherwise quiet header to a warning Needs a look, never Degraded. The header is one of: Waiting on credentials, All quiet, Degraded, or Needs a look. Light and Dark sit beside the clock. The choice is stored in `localStorage` as `hearth.theme`. Dark is the default.
 
@@ -51,7 +51,29 @@ Pi-hole needs `PIHOLE_URL` and either `PIHOLE_PASSWORD` (v6 app password, tried 
 
 CrowdSec needs `CROWDSEC_URL` (the central Local API, for example `http://crowdsec.lan:8080`) and either `CROWDSEC_API_KEY` (a bouncer key, reads active decisions) or `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD` (a machine login, reads the last 24 hours of alerts). With both, the CrowdSec page shows local bans, the community blocklist count, alerts per hour, and a per-server breakdown from each alert's machine ID. CrowdSec being unreachable shows the warning Needs a look. With no `CROWDSEC_URL` set, the page instead shows what the OPNsense CrowdSec plugin reports through the OPNsense API key: blocklist size, packets and bytes blocked, local bans, and bouncers. To watch several servers, list them in `data/hearth.json` under `crowdsec_servers` (each with `name`, `url`, `api_key`, `user`, `password`). The page then shows a card for the firewall and one for each server.
 
-Admin is not a login gate. Anyone who can open the published port can change the keys.
+## Sign-in
+
+Set `HEARTH_ADMIN_PASSWORD` in `.env` and every change needs a signed-in browser: Admin keys, DNS & DHCP edits, Pi-hole changes, and access-point restarts, plus reading `/api/admin`. The dashboard pages and `/api/status` stay open. The page asks for the password the first time a change needs it, then repeats the change.
+
+A sign-in is an HttpOnly, SameSite=Strict cookie that lasts 12 hours. It is signed with a key derived from the password, so it survives a restart, and changing the password signs everyone out. Behind an HTTPS reverse proxy that sets `X-Forwarded-Proto: https` the cookie is also marked Secure. Five wrong passwords from one address lock that address out for five minutes.
+
+With no `HEARTH_ADMIN_PASSWORD`, Hearth stays open as before and Admin says so in orange. Anyone who can open the published port can then change the keys.
+
+## Alerts
+
+Set `NTFY_URL` (the full topic URL, ntfy.sh or your own server, with `NTFY_TOKEN` for a protected topic) and/or `ALERT_WEBHOOK_URL`. After each poll Hearth checks every configured source, switch, access point, and firewall node. Something has to stay in a new state for `ALERT_CONFIRM` polls (default 2, so 30 seconds) before Hearth sends anything, so one missed poll stays quiet. An outage sends one message and its recovery one more. Only outages alert by default; `ALERT_LEVEL=warn` adds warnings such as gateway loss or delay. The webhook receives a JSON POST with `key`, `name`, `state`, `previous`, `detail`, `title`, and `time`. Alert state lives in memory, so a restart during an outage sends it again.
+
+## Development
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+`docker-compose.dev.yml` mounts the working copy read-only over the code baked into the image. Edits to `index.html` and `static/` show on a browser refresh. Edits to `app.py` or `hearth/` need `docker compose restart hearth`.
+
+Layout: `app.py` holds the store, poller, and HTTP server. `hearth/` holds one module per source (`core`, `unifi`, `opnsense`, `unas`, `dns`, `pihole`, `crowdsec`) plus `auth` and `alerts`. The page is `index.html` with `static/hearth.css` and `static/hearth.js`.
+
+Checks: `python app.py --self-test`, or `python -m pytest tests`.
 
 ## Certificates
 
