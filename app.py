@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 
 from hearth.core import *  # noqa: F401,F403,E402
-from hearth import auth  # noqa: E402
+from hearth import alerts, auth  # noqa: E402
 from hearth.dns import *  # noqa: F401,F403,E402
 from hearth.crowdsec import *  # noqa: F401,F403,E402
 from hearth.opnsense import *  # noqa: F401,F403,E402
@@ -120,6 +120,7 @@ def admin_payload() -> dict:
     return {
         "notice": "Signed in. Changes need the admin password." if auth.required() else "No admin password set. Anyone who can open this port can change these keys.",
         "login_required": auth.required(),
+        "alerts": {"targets": alerts.targets(), "level": "warn" if alerts.threshold() == 1 else "bad", "confirm": alerts.confirm_polls()},
         "connections": [connection_public(app) for app in APPS],
     }
 
@@ -324,6 +325,7 @@ def poll_devices() -> dict:
 def poll_once() -> None:
     sources = poll_devices()
     store_round(sources, datetime.now(timezone.utc))
+    alerts.after_poll(sources)
 
 
 def poll_loop() -> None:
@@ -384,6 +386,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True}, {"Set-Cookie": auth.set_cookie("", self._secure())})
             return
         if self._needs_login():
+            return
+        if path == "/api/alerts/test":
+            if not alerts.targets():
+                self._json(400, {"error": "Set NTFY_URL or ALERT_WEBHOOK_URL first"})
+                return
+            failed = alerts.send_test()
+            self._json(502 if failed else 200, {"error": "Could not reach " + " and ".join(failed)} if failed else {"ok": True})
             return
         if path.startswith("/api/wireless/"):
             self._wireless_request()

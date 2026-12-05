@@ -3098,6 +3098,7 @@ function drawAdmin() {
       el("span", { class: "nd-stat" + (data.login_required ? "" : " warn-text") }, [data.notice]),
       data.login_required ? (() => { const b = el("button", { type: "button", class: "ghost" }, ["Sign out"]); b.addEventListener("click", signOut); return b; })() : "",
     ]),
+    alertStrip(data.alerts),
     adminState.notice ? el("p", { class: "ad-toast", role: "status" }, [adminState.notice]) : "",
     el("div", { class: "ad-cards" }, data.connections.map(adminCard)),
   );
@@ -3118,6 +3119,28 @@ async function loadAdmin() {
   }
   adminState.data = await response.json();
   drawAdmin();
+}
+
+function alertStrip(info) {
+  if (!info) return "";
+  const on = (info.targets || []).length > 0;
+  const kids = [el("span", { class: "nd-pulse " + (on ? "ok" : "idle") }, [el("i", { class: "ov-dot " + (on ? "ok" : "idle") }), on ? "Alerts to " + info.targets.join(" and ") : "Alerts off"])];
+  if (on) {
+    kids.push(el("span", { class: "nd-stat" }, [(info.level === "warn" ? "Outages and warnings" : "Outages only") + " · after " + info.confirm + " polls"]));
+    const test = el("button", { type: "button", class: "ghost" }, ["Send test"]);
+    test.addEventListener("click", async () => {
+      test.disabled = true;
+      const response = await fetch("/api/alerts/test", { method: "POST" });
+      const body = await response.json().catch(() => ({}));
+      adminState.notice = response.ok ? "Test alert sent" : body.error || "Test alert failed";
+      test.disabled = false;
+      drawAdmin();
+    });
+    kids.push(test);
+  } else {
+    kids.push(el("span", { class: "nd-stat" }, ["Set NTFY_URL or ALERT_WEBHOOK_URL in .env to get told when something goes down"]));
+  }
+  return el("div", { class: "nd-strip" }, kids);
 }
 
 async function signOut() {
