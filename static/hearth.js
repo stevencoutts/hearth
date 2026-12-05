@@ -1,6 +1,62 @@
 const summary = document.querySelector("#summary");
 const clock = document.querySelector("#clock");
 const ago = document.querySelector("#ago");
+
+// Sign-in. With HEARTH_ADMIN_PASSWORD set, the server answers changes with 401 and
+// X-Hearth-Login. Ask for the password once, then repeat the request.
+const rawFetch = window.fetch.bind(window);
+let loginPending = null;
+
+function askLogin() {
+  if (loginPending) return loginPending;
+  loginPending = new Promise((resolve) => {
+    const field = el("input", { type: "password", autocomplete: "current-password", "aria-label": "Admin password", placeholder: "Admin password" });
+    const error = el("p", { class: "error", role: "alert" });
+    const go = el("button", { type: "submit" }, ["Sign in"]);
+    const cancel = el("button", { type: "button", class: "ghost" }, ["Cancel"]);
+    const form = el("form", { class: "ap-card login-card", role: "dialog", "aria-modal": "true", "aria-label": "Sign in" }, [
+      el("h2", {}, ["Sign in"]),
+      el("p", { class: "host" }, ["Changes need the admin password."]),
+      el("div", { class: "ap-tools" }, [field, go, cancel]),
+      error,
+    ]);
+    const back = el("div", { class: "ap-back login-back" }, [form]);
+    const finish = (ok) => {
+      back.remove();
+      document.removeEventListener("keydown", onKey);
+      loginPending = null;
+      resolve(ok);
+    };
+    const onKey = (event) => { if (event.key === "Escape") finish(false); };
+    document.addEventListener("keydown", onKey);
+    cancel.addEventListener("click", () => finish(false));
+    back.addEventListener("click", (event) => { if (event.target === back) finish(false); });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      go.disabled = true;
+      error.textContent = "";
+      try {
+        const response = await rawFetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: field.value }) });
+        if (response.ok) return finish(true);
+        const body = await response.json().catch(() => ({}));
+        error.textContent = body.error || "Could not sign in";
+      } catch (err) {
+        error.textContent = "Hearth did not answer";
+      }
+      go.disabled = false;
+      field.select();
+    });
+    document.body.append(back);
+    field.focus();
+  });
+  return loginPending;
+}
+
+window.fetch = async (input, init) => {
+  const response = await rawFetch(input, init);
+  if (response.status !== 401 || response.headers.get("X-Hearth-Login") !== "required") return response;
+  return (await askLogin()) ? rawFetch(input, init) : response;
+};
 const fresh = document.querySelector("#fresh");
 const page = document.querySelector("#page");
 let updated = null;
@@ -3039,7 +3095,8 @@ function drawAdmin() {
   root.replaceChildren(
     el("div", { class: "nd-strip" }, [
       el("span", { class: "nd-pulse " + (done === data.connections.length ? "ok" : "warn") }, [el("i", { class: "ov-dot " + (done === data.connections.length ? "ok" : "warn") }), done + " of " + data.connections.length + " connected"]),
-      el("span", { class: "nd-stat" }, [data.notice]),
+      el("span", { class: "nd-stat" + (data.login_required ? "" : " warn-text") }, [data.notice]),
+      data.login_required ? (() => { const b = el("button", { type: "button", class: "ghost" }, ["Sign out"]); b.addEventListener("click", signOut); return b; })() : "",
     ]),
     adminState.notice ? el("p", { class: "ad-toast", role: "status" }, [adminState.notice]) : "",
     el("div", { class: "ad-cards" }, data.connections.map(adminCard)),
@@ -3048,8 +3105,25 @@ function drawAdmin() {
 
 async function loadAdmin() {
   const response = await fetch("/api/admin", { cache: "no-store" });
+  if (!response.ok) {
+    const root = document.querySelector("#admin-root");
+    const retry = el("button", { type: "button" }, ["Sign in"]);
+    retry.addEventListener("click", loadAdmin);
+    if (root) root.replaceChildren(el("section", { class: "panel" }, [
+      el("div", { class: "panel-head" }, [el("h2", {}, ["Admin"])]),
+      el("p", { class: "host" }, ["Sign in with the admin password to see and change connections."]),
+      el("div", { class: "ap-tools" }, [retry]),
+    ]));
+    return;
+  }
   adminState.data = await response.json();
   drawAdmin();
+}
+
+async function signOut() {
+  await rawFetch("/api/logout", { method: "POST" });
+  adminState.data = null;
+  loadAdmin();
 }
 
 function renderAdmin() {

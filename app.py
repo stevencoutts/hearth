@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 
 from hearth.core import *  # noqa: F401,F403,E402
+from hearth import auth  # noqa: E402
 from hearth.dns import *  # noqa: F401,F403,E402
 from hearth.crowdsec import *  # noqa: F401,F403,E402
 from hearth.opnsense import *  # noqa: F401,F403,E402
@@ -117,7 +118,8 @@ def delete_connection(app: str) -> dict:
 
 def admin_payload() -> dict:
     return {
-        "notice": "Anyone who can open this port can change these keys.",
+        "notice": "Signed in. Changes need the admin password." if auth.required() else "No admin password set. Anyone who can open this port can change these keys.",
+        "login_required": auth.required(),
         "connections": [connection_public(app) for app in APPS],
     }
 
@@ -352,7 +354,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             self._json(200, read_status())
             return
+        if path == "/api/session":
+            self._json(200, {"required": auth.required(), "signed_in": auth.required() and auth.valid(auth.cookie_token(self.headers.get("Cookie")))})
+            return
         if path == "/api/admin":
+            if self._needs_login():
+                return
             self._json(200, admin_payload())
             return
         if path in SHELL_PATHS:
@@ -370,6 +377,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         path = urlparse(self.path).path
+        if path == "/api/login":
+            self._login()
+            return
+        if path == "/api/logout":
+            self._json(200, {"ok": True}, {"Set-Cookie": auth.set_cookie("", self._secure())})
+            return
+        if self._needs_login():
+            return
         if path.startswith("/api/wireless/"):
             self._wireless_request()
             return
@@ -397,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):  # noqa: N802
         path = urlparse(self.path).path
+        if self._needs_login():
+            return
         if path.startswith("/api/dns/"):
             self._dns_request("DELETE")
             return
@@ -519,14 +536,46 @@ class Handler(BaseHTTPRequestHandler):
             return parts[2]
         return ""
 
-    def _json(self, code: int, payload: dict):
-        self._send(code, "application/json", json.dumps(payload).encode())
+    def _secure(self) -> bool:
+        return (self.headers.get("X-Forwarded-Proto") or "").lower() == "https"
 
-    def _send(self, code: int, content_type: str, payload: bytes):
+    def _needs_login(self) -> bool:
+        """Answer 401 and return True when a password is set and this browser is not signed in."""
+        if auth.allowed(self.headers.get("Cookie")):
+            return False
+        self._json(401, {"error": "Sign in to make changes", "login": True}, {"X-Hearth-Login": "required"})
+        return True
+
+    def _login(self) -> None:
+        address = self.client_address[0] if self.client_address else ""
+        if not auth.required():
+            self._json(400, {"error": "No admin password is set"})
+            return
+        if auth.locked_out(address):
+            self._json(429, {"error": "Too many attempts. Try again in a few minutes."})
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length).decode()) if 0 < length <= 4096 else {}
+        except json.JSONDecodeError:
+            body = {}
+        attempt = str(body.get("password") or "") if isinstance(body, dict) else ""
+        if not auth.check_password(address, attempt):
+            time.sleep(0.5)
+            self._json(401, {"error": "Wrong password"})
+            return
+        self._json(200, {"ok": True}, {"Set-Cookie": auth.set_cookie(auth.issue(), self._secure())})
+
+    def _json(self, code: int, payload: dict, headers: dict | None = None):
+        self._send(code, "application/json", json.dumps(payload).encode(), headers)
+
+    def _send(self, code: int, content_type: str, payload: bytes, headers: dict | None = None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(payload)
 
@@ -572,10 +621,14 @@ def serve() -> None:
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from tests.test_app import test_self
+        import importlib
 
-        test_self()
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        for path in sorted(Path(__file__).with_name("tests").glob("test_*.py")):
+            module = importlib.import_module("tests." + path.stem)
+            for name in sorted(dir(module)):
+                if name.startswith("test_"):
+                    getattr(module, name)()
         print("ok")
     else:
         serve()

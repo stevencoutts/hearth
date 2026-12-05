@@ -644,3 +644,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 0 14
 @media (max-width: 420px) {
   .overview { grid-auto-rows: 264px; }
 }
+.login-back { z-index: 70; }
+.login-card { width: min(420px, 100%); }
+.login-card h2 { margin: 0; }
+.warn-text { color: var(--warn); }

@@ -1,0 +1,14 @@
+# Development: run the code from this folder instead of the copy baked into the image.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build   (once)
+# Then:
+#   index.html, static/   -> live, just refresh the browser
+#   app.py, hearth/       -> docker compose restart hearth
+# Mounted read-only, so nothing in the container can change your working copy.
+
+services:
+  hearth:
+    volumes:
+      - ./app.py:/app/app.py:ro
+      - ./index.html:/app/index.html:ro
+      - ./hearth:/app/hearth:ro
+      - ./static:/app/static:ro
