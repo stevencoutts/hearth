@@ -532,6 +532,31 @@ def port_strip(device: dict) -> list[bool] | None:
     return [bool(port.get("up")) for port in ports]
 
 
+def port_info(device: dict) -> list[dict]:
+    """Per-port facts for the hover card, in the same order as port_strip."""
+    out = []
+    for entry in sorted_ports(port_entries(device)):
+        name = str(entry.get("name") or "").strip()
+        if re.fullmatch(r"(?i)port\s*\d+", name):
+            name = ""
+        poe = as_float(entry.get("poe_power"))
+        info = {
+            "idx": port_text(entry.get("port_idx")),
+            "name": name,
+            "up": bool(entry.get("up")),
+            "speed": link_speed(entry.get("speed")) if entry.get("up") else None,
+            "duplex": ("full" if entry.get("full_duplex") else "half") if entry.get("up") and "full_duplex" in entry else "",
+            "media": str(entry.get("media") or ""),
+            "poe": f"{poe:.1f} W" if poe else "",
+            "rx": human_bytes(as_float(entry.get("rx_bytes"))) if entry.get("rx_bytes") is not None else "",
+            "tx": human_bytes(as_float(entry.get("tx_bytes"))) if entry.get("tx_bytes") is not None else "",
+            "stp": str(entry.get("stp_state") or ""),
+            "disabled": entry.get("enable") is False,
+        }
+        out.append({k: v for k, v in info.items() if v not in ("", None, False) or k == "up"})
+    return out
+
+
 def switch_bytes(device: dict) -> tuple[float | None, float | None]:
     rx = as_float(device.get("rx_bytes") if "rx_bytes" in device else device.get("rxBytes"))
     tx = as_float(device.get("tx_bytes") if "tx_bytes" in device else device.get("txBytes"))
@@ -766,6 +791,7 @@ def switching_graph(devices: list) -> dict:
                 "ports": len(flags) if flags is not None else None,
                 "uplink_note": note,
                 "strip": flags or [],
+                "port_info": port_info(device) if flags is not None else [],
             }
         )
         rows.append({"name": name, "meta": " · ".join(bits), "state": state, "tone": tone, "strip": flags or []})
@@ -1386,6 +1412,19 @@ def add_fast_links(graph: dict, devices: list) -> None:
             graph["edges"].append({"from": key, "to": ident, "port": idx, "speed": speed})
 
 
+def client_extras(c: dict) -> dict:
+    """Optional detail for the switch-port hover card; empty values are left out."""
+    uptime = as_float(c.get("uptime"))
+    extra = {
+        "host": str(c.get("hostname") or "") if c.get("name") and c.get("hostname") != c.get("name") else "",
+        "vendor": str(c.get("oui") or "").strip(),
+        "network": str(c.get("network") or "").strip(),
+        "vlan": port_text(c.get("vlan")),
+        "up_for": human_uptime(int(uptime)) if uptime else "",
+    }
+    return {k: v for k, v in extra.items() if v}
+
+
 def present_unifi(health: list, devices: list, clients: list, host: str, total: int | None = None) -> dict:
     by_sub = {}
     for item in health:
@@ -1423,7 +1462,14 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
     graph = switching_graph([item for item in devices if isinstance(item, dict)])
     # wired clients and the switch port they sit on, so the page can place firewalls by name or address
     graph["attachments"] = [
-        {"name": str(c.get("name") or c.get("hostname") or ""), "ip": str(c.get("ip") or ""), "sw": norm_mac(c.get("sw_mac")), "port": port_text(c.get("sw_port"))}
+        {
+            "name": str(c.get("name") or c.get("hostname") or ""),
+            "ip": str(c.get("ip") or ""),
+            "mac": mac_of(c),
+            "sw": norm_mac(c.get("sw_mac")),
+            "port": port_text(c.get("sw_port")),
+            **client_extras(c),
+        }
         for c in clients
         if isinstance(c, dict) and norm_mac(c.get("sw_mac")) and port_text(c.get("sw_port"))
     ]
@@ -1435,9 +1481,12 @@ def present_unifi(health: list, devices: list, clients: list, host: str, total: 
             name, idx = str(entry.get("name") or "").strip(), port_text(entry.get("port_idx"))
             if name and idx and not re.fullmatch(r"(?i)port\s*\d+|sfp\+?\s*\d+|disabled", name):
                 key = device_id(device)
-                ip = next((a["ip"] for a in graph["attachments"] if a["sw"] == key and a["port"] == idx), "")
+                prior = next((a for a in graph["attachments"] if a["sw"] == key and a["port"] == idx), {})
                 graph["attachments"] = [a for a in graph["attachments"] if not (a["sw"] == key and a["port"] == idx)]
-                graph["attachments"].append({"name": name, "ip": ip, "sw": key, "port": idx})
+                kept = {k: v for k, v in prior.items() if k not in ("name", "ip", "mac", "sw", "port")}
+                if prior.get("name") and prior["name"] != name:
+                    kept["host"] = prior["name"]
+                graph["attachments"].append({"name": name, "ip": prior.get("ip") or "", "mac": prior.get("mac") or "", "sw": key, "port": idx, **kept})
     add_fast_links(graph, devices)
     access_points = []
     for item in devices:
@@ -4277,6 +4326,11 @@ def collect_opnsense() -> dict:
         "ha_vip": ["/api/diagnostics/interface/get_vip_status", "/api/diagnostics/interface/getVipStatus"],
         "ha_carp": ["/api/diagnostics/interface/get_carp_status", "/api/diagnostics/interface/getCarpStatus"],
         "fwlog": ["/api/diagnostics/firewall/log"],
+        "cs_status": ["/api/crowdsec/service/status"],
+        "cs_tables": ["/api/firewall/alias/get_table_size", "/api/firewall/alias/getTableSize"],
+        "cs_bouncers": ["/api/crowdsec/bouncers/search"],
+        "cs_decisions": ["/api/crowdsec/decisions/search"],
+        "cs_alerts": ["/api/crowdsec/alerts/search"],
         "hasync": ["/api/core/hasync/get", "/api/hasync/settings/get", "/api/core/hasync/settings"],
     }
     try:
@@ -4338,6 +4392,7 @@ def collect_opnsense() -> dict:
         if res_err and not resources:
             notes.append("System: " + res_err)
         presented["warning"] = " ".join(notes)
+        presented["crowdsec"] = present_firewall_crowdsec(*(got[k][0] for k in ("cs_status", "cs_tables", "cs_bouncers", "cs_decisions", "cs_alerts")), host)
         vip_payload, vip_err = got["ha_vip"]
         carp_payload, carp_err = got["ha_carp"]
         ha_payloads = []
@@ -4771,7 +4826,8 @@ def present_crowdsec(decisions, alerts, notes: list[str], host: str, now: dateti
     if alerts is not None:
         stamped = []
         for item in alerts:
-            if item.get("simulated"):
+            # "update : +15000/-0 IPs" is a blocklist download, not an attack
+            if item.get("simulated") or str(item.get("scenario") or "").startswith("update :"):
                 continue
             when = crowdsec_time(item.get("created_at") or item.get("start_at"))
             stamped.append((when, item))
@@ -4843,11 +4899,76 @@ def present_crowdsec(decisions, alerts, notes: list[str], host: str, now: dateti
     return presented
 
 
+def present_firewall_crowdsec(status, tables, bouncers, decisions, alerts, host: str) -> dict | None:
+    """CrowdSec as the OPNsense plugin reports it: pf table counters plus the plugin's own lists."""
+    details = tables.get("details") if isinstance(tables, dict) and isinstance(tables.get("details"), dict) else {}
+    families = []
+    for label, name in (("IPv4", "crowdsec_blocklists"), ("IPv6", "crowdsec6_blocklists")):
+        row = details.get(name)
+        if not isinstance(row, dict):
+            continue
+        number = lambda key: int(as_float(row.get(key)) or 0)  # noqa: E731
+        families.append({"name": label, "entries": number("count"), "packets": number("in_block_p") + number("out_block_p"),
+                         "bytes": number("in_block_b") + number("out_block_b")})
+    if not families:
+        return None
+    for row in families:
+        row["bytes_text"] = human_bytes(row["bytes"])
+    total = lambda key: sum(row[key] for row in families)  # noqa: E731
+    count = lambda payload: int(payload["total"]) if isinstance(payload, dict) and isinstance(payload.get("total"), int) else None  # noqa: E731
+    running = str(status.get("status") or "") if isinstance(status, dict) else ""
+    agents = [{"name": str(b.get("name") or "bouncer"), "last": str(b.get("last_seen") or "")[:19] + "Z" if b.get("last_seen") else "",
+               "valid": b.get("valid") is True, "version": str(b.get("version") or "").split("-")[0]} for b in grid_rows(bouncers)]
+    stopped = bool(running) and running != "running"
+    presented = card(
+        kicker="Intrusion", product="CrowdSec", unit="packets blocked", configured=True, ok=True,
+        tone="bad" if stopped else "ok", status_label="Stopped" if stopped else "Active",
+        headline=f"{total('packets'):,}", host=host,
+        stats=[{"label": "Blocklist", "value": f"{total('entries'):,}"}, {"label": "Data blocked", "value": human_bytes(total("bytes"))}],
+    )
+    presented["firewall"] = {"families": families, "entries": total("entries"), "packets": total("packets"), "bytes_text": human_bytes(total("bytes")),
+                             "bans": count(decisions), "alerts": count(alerts), "bouncers": agents, "service": running}
+    return presented
+
+
+def crowdsec_servers() -> list[dict]:
+    """Several Local APIs, listed under "crowdsec_servers" in the config file: name, url, api_key, user, password."""
+    listed = SNAPSHOT.get("crowdsec_servers")
+    return [item for item in listed if isinstance(item, dict) and item.get("url")] if isinstance(listed, list) else []
+
+
+def combine_crowdsec(servers: list[dict]) -> dict:
+    total = lambda key: sum((s.get("counts") or {}).get(key, 0) for s in servers)  # noqa: E731
+    down = [s["name"] for s in servers if not s.get("ok")]
+    partial = any(s.get("tone") == "warn" for s in servers)
+    presented = card(
+        kicker="Intrusion", product="CrowdSec", unit="alerts · 24h", configured=True, ok=True,
+        tone="bad" if down else "warn" if partial else "ok",
+        status_label=", ".join(down) + " unreachable" if down else "Partial" if partial else "Active",
+        headline=str(total("alerts")), host=" · ".join(s["name"] for s in servers),
+        stats=[{"label": "Local bans", "value": str(total("local"))}, {"label": "Servers", "value": f"{len(servers) - len(down)}/{len(servers)}"}],
+    )
+    presented["servers"] = servers
+    return presented
+
+
 def collect_crowdsec() -> dict:
+    listed = crowdsec_servers()
+    if listed:
+        def one(item):
+            text = lambda key: str(item.get(key) or "").strip()  # noqa: E731
+            found = read_crowdsec(base_url(text("url")), text("api_key"), text("user"), text("password"))
+            return dict(found, name=text("name") or found.get("host") or "server")
+        with ThreadPoolExecutor(max_workers=len(listed)) as pool:
+            return combine_crowdsec(list(pool.map(one, listed)))
     url = base_url(field("crowdsec", "url", "CROWDSEC_URL"))
     key = field("crowdsec", "api_key", "CROWDSEC_API_KEY")
     machine = field("crowdsec", "user", "CROWDSEC_MACHINE_ID")
     password = field("crowdsec", "password", "CROWDSEC_MACHINE_PASSWORD")
+    return read_crowdsec(url, key, machine, password)
+
+
+def read_crowdsec(url: str, key: str, machine: str, password: str) -> dict:
     if not url or not (key or (machine and password)):
         return idle_card("Intrusion", "CrowdSec", "local bans", CROWDSEC_HINT)
     host = host_of(url)
@@ -4901,6 +5022,12 @@ def poll_devices() -> dict:
         else:
             dns = idle_card("DNS & DHCP", "Dnsmasq", "leases", "Set OPNSENSE_URL, OPNSENSE_KEY, and OPNSENSE_SECRET.")
     sources["dns"] = dns
+    # with no CrowdSec API set, show what the firewall's own CrowdSec plugin reports
+    from_firewall = sources["opnsense"].pop("crowdsec", None)
+    if from_firewall and sources["crowdsec"].get("servers"):
+        sources["crowdsec"]["firewall_card"] = from_firewall
+    elif from_firewall and not sources["crowdsec"].get("configured"):
+        sources["crowdsec"] = from_firewall
     bits = []
     for name, source in sources.items():
         if not source.get("configured"):
@@ -5180,6 +5307,12 @@ def self_test() -> None:
     assert cs["timeline"][23] == 1 and cs["timeline"][21] == 1 and sum(cs["timeline"]) == 2
     assert cs["countries"] == [{"name": "DE", "count": 2}]
     assert cs["alerts"][0]["machine"] == "osiris"
+    fw_cs = present_firewall_crowdsec({"status": "running"}, {"details": {"crowdsec_blocklists": {"count": 10, "in_block_p": 5, "in_block_b": 100}, "bogons": {"count": 1}}}, {}, {"total": 0}, {}, "fw")
+    assert fw_cs["firewall"]["entries"] == 10 and fw_cs["headline"] == "5" and fw_cs["firewall"]["bans"] == 0 and fw_cs["firewall"]["alerts"] is None
+    both = combine_crowdsec([{"name": "a", "ok": True, "tone": "ok", "counts": {"alerts": 3, "local": 1}}, {"name": "b", "ok": False, "tone": "bad"}])
+    assert both["headline"] == "3" and both["tone"] == "bad" and both["status_label"] == "b unreachable"
+    assert present_firewall_crowdsec({}, {"details": {}}, {}, {}, {}, "fw") is None
+    assert present_crowdsec(None, [{"scenario": "update : +15000/-0 IPs"}], [], "csec.lan", cs_now)["headline"] == "0"
     assert present_crowdsec(None, [], [], "csec.lan", cs_now)["headline"] == "0"
     assert summarize({"opnsense": {"configured": True, "ok": True, "tone": "ok"}, "crowdsec": {"configured": True, "ok": False, "tone": "bad"}}) == {"label": "Needs a look", "tone": "warn"}
     assert human_bytes(23991544709120).endswith("TB")
@@ -5531,6 +5664,16 @@ def self_test() -> None:
     assert lagged["edges"][0]["lag"] == 2 and lagged["edges"][0]["members"] == [7, 8] and lagged["edges"][0]["far_members"] == [15, 16]
     port_only = switching_graph([{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"up": True, "rx_bytes": 100, "tx_bytes": 40}, {"up": False, "rx_bytes": 5, "tx_bytes": 5}]}])
     assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0}]
+    hooked = present_unifi([], [{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"port_idx": 2, "up": True, "name": "Port 2"}]}],
+                           [{"hostname": "desk", "ip": "10.0.0.9", "mac": "ab:cd", "sw_mac": "mm", "sw_port": 2, "is_wired": True}], "u")
+    assert hooked["switching"]["attachments"] == [{"name": "desk", "ip": "10.0.0.9", "mac": "ab:cd", "sw": "mm", "port": "2"}]
+    info = port_info({"port_table": [
+        {"port_idx": 2, "up": False, "name": "Port 2"},
+        {"port_idx": 1, "up": True, "speed": 1000, "full_duplex": True, "poe_power": "4.20", "rx_bytes": 2048, "tx_bytes": 0, "name": "Desk"},
+    ]})
+    assert info[0] == {"idx": "1", "name": "Desk", "up": True, "speed": 1000, "duplex": "full", "poe": "4.2 W", "rx": "2.0 KB", "tx": "0 B"}
+    assert info[1] == {"idx": "2", "up": False}
+    assert client_extras({"name": "desk", "hostname": "desk-pc", "oui": "Apple", "vlan": 20, "uptime": 7200}) == {"host": "desk-pc", "vendor": "Apple", "vlan": "20", "up_for": "2h 0m"}
     SWITCH_HISTORY.clear()
     recorded = with_switch_history(wan_down)
     assert "counters" not in recorded["switching"]

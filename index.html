@@ -172,14 +172,40 @@
     .meter-top .unit { margin: 0; }
     .meter-val { flex: none; color: var(--cyan); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 18px; }
     .spark { width: 100%; height: 112px; display: block; }
+    .heroes.cs-heroes { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
     .sw-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; }
     .sw-card .nd-top .node-name { font-size: 18px; }
     .sw-card .nd-gauge { width: 92px; }
     .sw-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 4px; margin-top: 14px; }
     .sw-ports i { display: grid; place-items: center; height: 26px; border: 1px solid var(--hair-soft); background: var(--port-idle); color: var(--faint); font-style: normal; font-size: 10px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
     .sw-ports i.on { background: var(--wash); border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 8px -2px var(--cyan), inset 0 0 6px -3px var(--cyan); }
-    .sw-ports i.uplink { border-color: var(--warn); color: var(--warn); box-shadow: 0 0 8px -2px var(--warn); }
+    .sw-ports i.link { border: 2px solid var(--hue); color: var(--hue); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: 0 0 9px -2px var(--hue); font-weight: 700; }
+    .sw-links { display: grid; gap: 4px; margin-top: 10px; }
+    .sw-link { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-left: 3px solid var(--hue); background: color-mix(in srgb, var(--hue) 9%, transparent); font-size: 12px; }
+    .sw-link b { color: var(--hue); font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+    .sw-link span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sw-link em { font-style: normal; color: var(--ink); font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
     .sw-rate { color: var(--cyan); }
+    .sw-ports i[tabindex] { cursor: default; outline: none; }
+    .sw-ports i[tabindex]:hover, .sw-ports i[tabindex]:focus-visible { transform: translateY(-1px); filter: brightness(1.25); }
+    .port-tip { position: fixed; z-index: 60; width: 300px; max-width: calc(100vw - 16px); padding: 12px 14px; background: var(--node); color: var(--ink); border: 1px solid var(--hair); border-top: 3px solid var(--hue, var(--cyan)); box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.55); font-size: 12px; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
+    .port-tip.show { opacity: 1; }
+    .port-tip[hidden] { display: none; }
+    .port-tip .pt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .port-tip .pt-head b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; letter-spacing: 0.06em; color: var(--hue, var(--cyan)); }
+    .port-tip .pt-head span { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    .port-tip .pt-head span.on { color: var(--cyan); }
+    .port-tip .pt-head span.off { color: var(--warn); }
+    .port-tip .pt-name { margin: -4px 0 8px; color: var(--muted); }
+    .port-tip dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; }
+    .port-tip dt { color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; padding-top: 1px; }
+    .port-tip dd { margin: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+    .port-tip h4 { margin: 10px 0 6px; padding-top: 8px; border-top: 1px solid var(--hair-soft); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    .port-tip .pt-dev + .pt-dev { margin-top: 8px; }
+    .port-tip .pt-dev strong { display: block; font-weight: 600; font-size: 13px; }
+    .port-tip .pt-dev p { margin: 1px 0 0; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; overflow-wrap: anywhere; }
+    .port-tip .pt-link { color: var(--hue, var(--cyan)); font-weight: 600; }
+    .port-tip .pt-empty { color: var(--faint); margin: 0; }
     .wl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(540px, 1fr)); gap: 10px; }
     button.wl-card { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
     button.wl-card:hover, button.wl-card:focus-visible { border-color: var(--cyan); }
@@ -431,6 +457,7 @@
     .cs-bars rect { fill: var(--port-idle); }
     .cs-bars rect.on { fill: var(--cyan); filter: drop-shadow(0 0 3px rgba(62, 224, 240, 0.55)); }
     .cs-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+    .nd-tiles.cs-tiles { margin: 10px 0; }
     .sections.cs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .sections.sx-two { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
     .sections.sx-one { grid-template-columns: minmax(0, 1fr); }
@@ -700,6 +727,7 @@
 
     function redraw() {
       if (!statusData || location.pathname === "/admin") return;
+      hidePortTip();
       page.replaceChildren(activeDraw()(statusData));
       restoreApFilter();
     }
@@ -1390,7 +1418,7 @@
         const childBox = pos.get(edge.to);
         if (!parent || !childBox) return;
         const child = byId.get(edge.to);
-        let color = toneColor("ok");
+        let color = edge.hue || toneColor("ok");
         if (child && (child.tone === "bad" || child.tone === "warn")) color = toneColor(child.tone);
         else if (edge.down) color = toneColor("warn");
         if (child.kind === "device") {
@@ -1545,13 +1573,106 @@
       return el("div", { class: "nd-strip" }, kids);
     }
 
-    function swCard(node, sw) {
+    // ponytail: six hues, repeating after six links
+    const LINK_HUES = ["#f59e0b", "#a78bfa", "#34d399", "#f472b6", "#60a5fa", "#eab308"];
+    const rateText = (m) => (m ? (m >= 1000 ? m / 1000 + " Gb/s" : m + " Mb/s") : "");
+
+    // one colour per link, shared by the ports at both ends and the line in the topology
+    function withLinkHues(sw) {
+      const name = new Map((sw.nodes || []).map((n) => [n.id, n.name]));
+      const order = (sw.edges || []).slice().sort((a, b) => String(name.get(a.to)).localeCompare(String(name.get(b.to))));
+      return Object.assign({}, sw, { edges: (sw.edges || []).map((e) => Object.assign({}, e, { hue: LINK_HUES[order.indexOf(e) % LINK_HUES.length] })) });
+    }
+
+    function swLinks(node, sw) {
       const byId = new Map((sw.nodes || []).map((n) => [n.id, n]));
-      const edge = (sw.edges || []).find((e) => e.to === node.id);
-      const parent = edge && byId.get(edge.from);
-      const note = String(node.uplink_note || "");
-      const upPort = (/port\s+(\d+)/i.exec(note) || [])[1];
-      const mbps = Number((/(\d+)\s*Mb\/s/.exec(note) || [])[1]);
+      const own = (/port\s+(\d+)/i.exec(node.uplink_note || "") || [])[1];
+      const links = [];
+      (sw.edges || []).forEach((e) => {
+        const up = e.to === node.id;
+        if (!up && e.from !== node.id) return;
+        const other = byId.get(up ? e.from : e.to);
+        const many = up ? e.members : e.far_members;
+        const one = up ? own : e.port;
+        const ports = many && many.length ? many.map(String) : one ? [String(one)] : [];
+        if (!other || !ports.length) return;
+        links.push({ up, ports, hue: e.hue, name: other.name.replace(/^Switch-/, "").split(".")[0], speed: rateText(e.speed), lag: e.lag > 1 ? e.lag : 0 });
+      });
+      return links.sort((a, b) => (b.up - a.up) || (a.ports[0] - b.ports[0]));
+    }
+
+    // one floating card, outside the page, so a redraw cannot strand it
+    var portTip = el("div", { class: "port-tip", role: "tooltip", hidden: "" });
+    document.body.append(portTip);
+    window.addEventListener("scroll", () => hidePortTip(), { passive: true });
+
+    function hidePortTip() {
+      if (!portTip) return;
+      portTip.classList.remove("show");
+      portTip.hidden = true;
+    }
+
+    function tipFacts(pairs) {
+      const dl = el("dl");
+      pairs.forEach(([k, v]) => {
+        if (v == null || v === "") return;
+        dl.append(el("dt", {}, [k]), el("dd", {}, [String(v)]));
+      });
+      return dl.childElementCount ? dl : null;
+    }
+
+    function showPortTip(cell, p) {
+      const info = p.info || {};
+      const state = info.disabled ? "Disabled" : p.on ? "Up" : "Down";
+      const kids = [el("div", { class: "pt-head" }, [el("b", {}, ["Port " + p.port]), el("span", { class: info.disabled ? "off" : p.on ? "on" : "" }, [state])])];
+      const label = info.name && !/^(sfp\+?\s*\d+|disabled)$/i.test(info.name) ? info.name : "";
+      if (label && !(p.hits || []).some((h) => h.name === label)) kids.push(el("p", { class: "pt-name" }, [label]));
+      const linkText = info.speed ? rateText(info.speed) + (info.duplex ? " " + info.duplex + " duplex" : "") : "";
+      const facts = tipFacts([
+        ["Link", linkText],
+        ["Media", info.media && info.media !== "GE" ? info.media : ""],
+        ["PoE", info.poe],
+        ["Traffic", info.rx || info.tx ? "↓ " + (info.rx || "–") + "  ↑ " + (info.tx || "–") : ""],
+        ["STP", info.stp && !/^(forwarding|disabled)$/i.test(info.stp) ? info.stp : ""],
+      ]);
+      if (facts) kids.push(facts);
+      const hits = p.hits || [];
+      if (p.link || hits.length || p.on) kids.push(el("h4", {}, [hits.length > 1 ? "Connected · " + hits.length : "Connected"]));
+      if (p.link) {
+        kids.push(el("div", { class: "pt-dev" }, [
+          el("strong", { class: "pt-link" }, [(p.link.up ? "▲ Uplink to " : "▼ Feeds ") + p.link.name]),
+          el("p", {}, [[p.link.speed, p.link.lag ? "LAG ×" + p.link.lag + " (ports " + p.link.ports.join("+") + ")" : ""].filter(Boolean).join(" · ") || "Switch link"]),
+        ]));
+      }
+      hits.slice(0, 5).forEach((h) => {
+        if (p.link && h.name === p.link.name) return;
+        const lines = [
+          [h.ip, h.mac].filter(Boolean).join(" · "),
+          [h.vendor, h.host].filter(Boolean).join(" · "),
+          [h.network, h.vlan ? "VLAN " + h.vlan : ""].filter(Boolean).join(" · "),
+          h.up_for ? "Connected " + h.up_for : "",
+        ].filter(Boolean);
+        kids.push(el("div", { class: "pt-dev" }, [el("strong", {}, [h.name || h.host || h.mac || "Unnamed client"])].concat(lines.map((t) => el("p", {}, [t])))));
+      });
+      if (hits.length > 5) kids.push(el("p", { class: "pt-empty" }, ["+" + (hits.length - 5) + " more on this port"]));
+      if (!p.link && !hits.length && p.on) kids.push(el("p", { class: "pt-empty" }, ["No client reported on this port"]));
+      portTip.replaceChildren(...kids);
+      const hue = cell.style.getPropertyValue("--hue");
+      if (hue) portTip.style.setProperty("--hue", hue);
+      else portTip.style.removeProperty("--hue");
+      portTip.hidden = false;
+      const r = cell.getBoundingClientRect();
+      const w = portTip.offsetWidth;
+      const h = portTip.offsetHeight;
+      const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+      const top = r.top - h - 10 >= 8 ? r.top - h - 10 : r.bottom + 10;
+      portTip.style.left = left + "px";
+      portTip.style.top = top + "px";
+      requestAnimationFrame(() => portTip.classList.add("show"));
+    }
+
+    function swCard(node, sw) {
+      const links = swLinks(node, sw);
       const flags = node.strip || [];
       const total = node.ports || flags.length;
       const up = node.ports_up != null ? node.ports_up : flags.filter(Boolean).length;
@@ -1559,10 +1680,35 @@
       gauge.classList.remove("warn", "bad", "idle");
       gauge.classList.add(node.tone === "ok" ? "ok" : node.tone || "idle");
       const grid = el("div", { class: "sw-ports", role: "img", "aria-label": up + " of " + total + " ports up" });
-      flags.forEach((on, i) => grid.append(el("i", { class: (on ? "on" : "") + (String(i + 1) === upPort ? " uplink" : ""), title: "Port " + (i + 1) + (on ? " up" : " down") + (String(i + 1) === upPort ? " (uplink)" : "") }, [String(i + 1)])));
+      const attached = (sw.attachments || []).filter((a) => a.sw === node.id);
+      flags.forEach((on, i) => {
+        const info = (node.port_info || [])[i] || {};
+        const port = String(info.idx || i + 1);
+        const link = links.find((l) => l.ports.includes(port));
+        const hits = attached.filter((a) => String(a.port) === port);
+        const bits = ["Port " + port + (on ? " up" : " down")];
+        if (link) bits.push((link.up ? "uplink to " : "feeds ") + link.name + (link.speed ? " at " + link.speed : ""));
+        else if (hits.length) bits.push([hits[0].name, hits[0].ip].filter(Boolean).join(" "));
+        const cell = el("i", { class: (on ? "on" : "") + (link ? " link" : ""), tabindex: "0", "aria-label": bits.join(", ") }, [port]);
+        if (link) cell.style.setProperty("--hue", link.hue);
+        const show = () => showPortTip(cell, { port, on, info, link, hits });
+        cell.addEventListener("pointerenter", show);
+        cell.addEventListener("focus", show);
+        cell.addEventListener("pointerleave", hidePortTip);
+        cell.addEventListener("blur", hidePortTip);
+        grid.append(cell);
+      });
+      const list = el("div", { class: "sw-links" }, links.map((l) => {
+        const row = el("div", { class: "sw-link" }, [
+          el("b", {}, [(l.up ? "▲ " : "▼ ") + "Port " + l.ports.join("+")]),
+          el("span", {}, [(l.up ? "uplink to " : "to ") + l.name]),
+          el("em", {}, [(l.speed || "–") + (l.lag ? " · LAG ×" + l.lag : "")]),
+        ]);
+        row.style.setProperty("--hue", l.hue);
+        return row;
+      }));
       const tiles = [
         ndTile("Clients", node.clients != null ? String(node.clients) : "–", node.clients === 1 ? "client" : "clients"),
-        ndTile("Uplink", upPort ? "Port " + upPort : "–", mbps ? (mbps >= 1000 ? mbps / 1000 + " Gb/s" : mbps + " Mb/s") + (parent ? " → " + parent.name.replace(/^Switch-/, "") : "") : (parent ? "→ " + parent.name : "")),
       ];
       return el("article", { class: "panel node sw-card" + (node.tone === "bad" ? " caution" : "") }, [
         el("div", { class: "nd-top" }, [
@@ -1571,6 +1717,7 @@
         ]),
         el("div", { class: "nd-body" }, [el("div", { class: "nd-gauges" }, [gauge]), el("div", { class: "nd-tiles" }, tiles)]),
         grid,
+        list,
       ]);
     }
 
@@ -1642,8 +1789,12 @@
       const rows = sw.rows || group(src, "Switches").rows;
       const board = el("div", { class: "board switch-board" });
       board.append(swStrip(sw, rows));
-      const nodes = (sw.nodes || []).filter((n) => n && n.kind === "switch");
-      if (nodes.length) board.append(el("div", { class: "sw-cards" }, nodes.map((n) => swCard(n, sw))));
+      // ponytail: hand-picked card order by name, unlisted switches follow; make it a setting if it keeps changing
+      const order = ["living-room", "garage", "office", "conservatory"];
+      const rank = (n) => { const i = order.findIndex((key) => String(n.name).toLowerCase().includes(key)); return i < 0 ? order.length : i; };
+      const nodes = (sw.nodes || []).filter((n) => n && n.kind === "switch").sort((a, b) => rank(a) - rank(b));
+      const graph = withLinkHues(withFirewall(withNas(sw, data.sources.unas), data.sources.opnsense));
+      if (nodes.length) board.append(el("div", { class: "sw-cards" }, nodes.map((n) => swCard(graph.nodes.find((g) => g.id === n.id) || n, graph))));
       else board.append(fillPanel("Switches", rows, "No UniFi switches reported"));
       if (sw.throughput) {
         const card = throughputCard(sw.throughput, { wide: true });
@@ -1654,7 +1805,7 @@
       }
       board.append(el("section", { class: "panel topology" }, [
         el("div", { class: "panel-head" }, [el("h2", {}, ["Topology"]), el("p", { class: "host" }, ["Uplink edges the controller reported"])]),
-        topologySvg(withFirewall(withNas(sw, data.sources.unas), data.sources.opnsense)),
+        topologySvg(graph),
       ]));
       return board;
     }
@@ -3245,9 +3396,21 @@
     function renderOverviewCrowdsec(src) {
       if (!src || !src.configured || !src.ok) return quietBlock("/crowdsec", "CrowdSec", src || {}, "ov-storage");
       const counts = src.counts || {};
+      const fw = src.firewall;
       const cell = (value, label) => el("div", { class: "ov-cell" }, [el("b", {}, [value == null ? "–" : Number(value).toLocaleString()]), el("span", {}, [label])]);
       const kids = [ovHead("CrowdSec")];
       const cells = [];
+      if (src.servers) {
+        if (src.firewall_card) cells.push(cell(src.firewall_card.firewall.packets, "FW blocked"));
+        src.servers.forEach((s) => cells.push(cell(s.ok ? (s.counts || {}).alerts : null, s.name + (s.ok ? " alerts 24h" : " unreachable"))));
+        kids.push(el("div", { class: "ov-counts" }, cells));
+        return el("a", { class: "panel ov ov-cs", href: "/crowdsec" }, kids);
+      }
+      if (fw) {
+        cells.push(cell(fw.entries, "Blocklist"), cell(fw.packets, "Packets blocked"), cell(fw.bans, "Local bans"));
+        kids.push(el("div", { class: "ov-counts" }, cells), el("div", { class: "ov-chips" }, [ovChip("Dropped", fw.bytes_text), ovChip("Source", "firewall")]));
+        return el("a", { class: "panel ov ov-cs", href: "/crowdsec" }, kids);
+      }
       if (src.decisions_known) cells.push(cell(counts.local || 0, "Local bans"), cell(counts.community || 0, "Community"));
       if (src.alerts_known) cells.push(cell(counts.alerts || 0, "Alerts 24h"), cell(counts.machines || 0, "Servers"));
       if (cells.length) kids.push(el("div", { class: "ov-counts" }, cells));
@@ -3296,9 +3459,79 @@
       return node;
     }
 
+    function renderFirewallCrowdsec(src) {
+      const fw = src.firewall;
+      const num = (v) => (v == null ? "–" : Number(v).toLocaleString());
+      const board = el("div", { class: "board" });
+      board.append(el("div", { class: "heroes cs-heroes" }, [
+        figure("Packets blocked", num(fw.packets), src.tone, "by the CrowdSec lists", true),
+        figure("Blocklist", num(fw.entries), "idle", "addresses loaded"),
+        figure("Data blocked", fw.bytes_text, "idle", "dropped at the firewall"),
+        figure("Local bans", num(fw.bans), fw.bans ? "warn" : "ok", num(fw.alerts) + " alerts listed"),
+      ]));
+      board.append(el("p", { class: "hint" }, ["Read from the CrowdSec plugin on " + src.host + ". Block counts run since the firewall last reset them. Other servers running CrowdSec are not included."]));
+      const lists = fw.families.map((f) => ({ name: f.name + " blocklist", meta: num(f.entries) + " addresses", state: num(f.packets) + " packets · " + f.bytes_text, tone: "ok" }));
+      const bouncers = fw.bouncers.map((b) => ({ name: b.name, meta: [b.version, b.last ? "seen " + csAgo(b.last) : ""].filter(Boolean).join(" · "), state: b.valid ? "Valid" : "Revoked", tone: b.valid ? "ok" : "bad" }));
+      board.append(el("div", { class: "sections cs-two" }, [fillPanel("Blocking", lists, "No CrowdSec tables"), fillPanel("Bouncers", bouncers, "No bouncers registered")]));
+      return board;
+    }
+
+    function csCard(kicker, name, tone, state, tiles, extra) {
+      return el("article", { class: "panel node sw-card" + (tone === "bad" ? " caution" : "") }, [
+        el("div", { class: "nd-top" }, [
+          el("div", {}, [el("h2", {}, [kicker]), el("p", { class: "node-name" }, [name])]),
+          el("span", { class: "nd-role " + (tone || "idle") }, [el("i", { class: "ov-dot " + (tone || "idle") }), state || "–"]),
+        ]),
+        el("div", { class: "nd-tiles cs-tiles" }, tiles),
+        extra || "",
+      ]);
+    }
+
+    function renderCrowdsecServers(src) {
+      const num = (v) => (v == null ? "–" : Number(v).toLocaleString());
+      const board = el("div", { class: "board switch-board" });
+      const cards = [];
+      const fwSrc = src.firewall_card;
+      if (fwSrc) {
+        const fw = fwSrc.firewall;
+        cards.push(csCard("Firewall", fwSrc.host.split(".")[0], fwSrc.tone, fwSrc.status_label, [
+          ndTile("Packets blocked", num(fw.packets), "since last reset"),
+          ndTile("Blocklist", num(fw.entries), "addresses"),
+          ndTile("Data blocked", fw.bytes_text, "dropped"),
+          ndTile("Local bans", num(fw.bans), num(fw.alerts) + " alerts listed"),
+        ], el("p", { class: "host" }, [fw.bouncers.map((b) => "Bouncer " + (b.valid ? "valid" : "revoked") + (b.last ? ", seen " + csAgo(b.last) : "")).join(" · ")])));
+      }
+      src.servers.forEach((s) => {
+        const counts = s.counts || {};
+        const top = (s.scenarios || [])[0];
+        const from = (s.countries || [])[0];
+        cards.push(csCard("Web server", s.name, s.ok ? s.tone : "bad", s.ok ? s.status_label : "Unreachable", s.ok ? [
+          ndTile("Alerts 24h", s.alerts_known ? num(counts.alerts) : "–", from ? "most from " + from.name : "none"),
+          ndTile("Local bans", s.decisions_known ? num(counts.local) : "–", "active"),
+          ndTile("Community", s.decisions_known ? num(counts.community) : "–", "blocklist entries"),
+          ndTile("Top attack", top ? "×" + top.count : "–", top ? String(top.name).split("/").pop() : "nothing fired"),
+        ] : [], s.ok && s.alerts_known ? csBars(s.timeline) : el("p", { class: "warning" }, [s.warning || s.hint || ""])));
+      });
+      board.append(el("div", { class: "sw-cards" }, cards));
+      src.servers.filter((s) => s.ok).forEach((s) => {
+        if (s.warning) board.append(el("p", { class: "warning" }, [s.name + ": " + s.warning]));
+        const recent = (s.alerts || []).slice(0, 8).map((a) => ({ name: a.ip || "unknown", meta: [a.scenario, a.country, a.as].filter(Boolean).join(" · "), state: [a.action, csAgo(a.time)].filter(Boolean).join(" · "), tone: a.action === "ban" ? "bad" : "idle" }));
+        const scenarios = (s.scenarios || []).map((x) => ({ name: x.name, meta: "", state: String(x.count), tone: "warn" }));
+        const countries = (s.countries || []).map((x) => ({ name: x.name, meta: "", state: String(x.count), tone: "idle" }));
+        board.append(el("div", { class: "sections" }, [
+          fillPanel(s.name + " · recent alerts", recent, "No alerts in the last 24 hours"),
+          fillPanel(s.name + " · attack types", scenarios, "No scenarios fired"),
+          fillPanel(s.name + " · source countries", countries, "No countries reported"),
+        ]));
+      });
+      return board;
+    }
+
     function renderCrowdsec(data) {
       const src = (data.sources && data.sources.crowdsec) || {};
       if (!src.configured || !src.ok) return idlePanel(src, "CrowdSec");
+      if (src.servers) return renderCrowdsecServers(src);
+      if (src.firewall) return renderFirewallCrowdsec(src);
       const counts = src.counts || {};
       const board = el("div", { class: "board" });
       const heroes = el("div", { class: "heroes" });
