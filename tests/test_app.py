@@ -391,7 +391,7 @@ def test_self() -> None:
     ])
     assert lagged["edges"][0]["lag"] == 2 and lagged["edges"][0]["members"] == [7, 8] and lagged["edges"][0]["far_members"] == [15, 16]
     port_only = switching_graph([{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"up": True, "rx_bytes": 100, "tx_bytes": 40}, {"up": False, "rx_bytes": 5, "tx_bytes": 5}]}])
-    assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0}]
+    assert port_only["counters"] == [{"id": "mm", "name": "Mini", "model": "", "rx": 105.0, "tx": 45.0, "ports": {}}]
     hooked = present_unifi([], [{"name": "Mini", "mac": "mm", "type": "usw", "state": 1, "port_table": [{"port_idx": 2, "up": True, "name": "Port 2"}]}],
                            [{"hostname": "desk", "ip": "10.0.0.9", "mac": "ab:cd", "sw_mac": "mm", "sw_port": 2, "is_wired": True}], "u")
     assert hooked["switching"]["attachments"] == [{"name": "desk", "ip": "10.0.0.9", "mac": "ab:cd", "sw": "mm", "port": "2"}]

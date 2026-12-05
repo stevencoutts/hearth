@@ -50,6 +50,7 @@ from .core import (
 )
 from .opnsense import (
     choose_iface,
+    counter_rate,
     latest_number,
     push_sample,
     rate_text,
@@ -241,6 +242,9 @@ def port_info(device: dict) -> list[dict]:
             "rx": human_bytes(as_float(entry.get("rx_bytes"))) if entry.get("rx_bytes") is not None else "",
             "tx": human_bytes(as_float(entry.get("tx_bytes"))) if entry.get("tx_bytes") is not None else "",
             "stp": str(entry.get("stp_state") or ""),
+            # the controller's own smoothed rates, bytes per second
+            "rx_rate": as_float(entry.get("rx_bytes-r")) if entry.get("up") else None,
+            "tx_rate": as_float(entry.get("tx_bytes-r")) if entry.get("up") else None,
             "disabled": entry.get("enable") is False,
         }
         out.append({k: v for k, v in info.items() if v not in ("", None, False) or k == "up"})
@@ -487,7 +491,7 @@ def switching_graph(devices: list) -> dict:
         rows.append({"name": name, "meta": " · ".join(bits), "state": state, "tone": tone, "strip": flags or []})
         rx, tx = switch_bytes(device)
         if rx is not None or tx is not None:
-            counters.append({"id": ident, "name": name, "model": model, "rx": rx, "tx": tx})
+            counters.append({"id": ident, "name": name, "model": model, "rx": rx, "tx": tx, "ports": port_counters(device)})
 
     edges = []
     for edge in raw_edges:
@@ -1289,6 +1293,67 @@ def switch_throughput(history: list[dict], bucket: str = "switches", total: bool
     }
 
 
+def port_counters(device: dict) -> dict:
+    """Byte counters of every live port, {port: [rx, tx]}, for per-port rates between polls."""
+    found = {}
+    for entry in port_entries(device):
+        idx = port_text(entry.get("port_idx"))
+        rx, tx = as_float(entry.get("rx_bytes")), as_float(entry.get("tx_bytes"))
+        if idx and entry.get("up") and (rx is not None or tx is not None):
+            found[idx] = [rx, tx]
+    return found
+
+
+def port_series(history: list[dict], switch: str, port: str) -> tuple[list, list]:
+    """Smoothed per-poll rates for one port. UniFi refreshes counters every few polls, so raw rates jump."""
+    incoming, outgoing, prev, prev_t = [], [], None, None
+    for sample in history:
+        entry = next((item for item in sample.get("switches") or [] if item.get("id") == switch), None)
+        pair = ((entry or {}).get("ports") or {}).get(port)
+        if pair is None or prev is None:
+            incoming.append(None)
+            outgoing.append(None)
+        else:
+            dt = sample["t"] - prev_t
+            incoming.append(counter_rate(prev[0], pair[0], dt))
+            outgoing.append(counter_rate(prev[1], pair[1], dt))
+        prev, prev_t = (pair, sample["t"]) if pair is not None else (None, None)
+
+    def smooth(series):
+        out = []
+        for i in range(len(series)):
+            win = [v for v in series[max(0, i - 2): i + 1] if v is not None]
+            out.append(round(sum(win) / len(win)) if win else None)
+        return out
+
+    return smooth(incoming), smooth(outgoing)
+
+
+def with_port_rates(graph: dict, history: list[dict]) -> None:
+    """Give each live port its current rate and a short history for the hover card."""
+    for node in graph.get("nodes") or []:
+        if node.get("kind") != "switch":
+            continue
+        for info in node.get("port_info") or []:
+            if not info.get("up") or not info.get("idx"):
+                continue
+            incoming, outgoing = port_series(history, node["id"], info["idx"])
+            if any(v is not None for v in incoming + outgoing):
+                info["series"] = {"in": incoming, "out": outgoing}
+            rx = info.get("rx_rate") if info.get("rx_rate") is not None else latest_number(incoming)
+            tx = info.get("tx_rate") if info.get("tx_rate") is not None else latest_number(outgoing)
+            if rx is not None or tx is not None:
+                info["rx_rate"], info["tx_rate"] = rx, tx
+                info["rate"] = "↓ " + (rate_text(rx) or "–") + "  ↑ " + (rate_text(tx) or "–")
+                speed = info.get("speed")
+                if speed:
+                    # busiest direction against the link speed (Mb/s), as a share for the grid
+                    info["load"] = round(min(1.0, max(rx or 0, tx or 0) * 8 / (speed * 1_000_000)), 3)
+            else:
+                info.pop("rx_rate", None)
+                info.pop("tx_rate", None)
+
+
 def with_switch_history(presented: dict) -> dict:
     graph = presented.get("switching")
     if not isinstance(graph, dict):
@@ -1299,6 +1364,7 @@ def with_switch_history(presented: dict) -> dict:
     cleaned = dict(graph)
     cleaned.pop("counters", None)
     cleaned["throughput"] = switch_throughput(SWITCH_HISTORY, total=True) if counters else None
+    with_port_rates(cleaned, SWITCH_HISTORY)
     presented["switching"] = cleaned
     return presented
 

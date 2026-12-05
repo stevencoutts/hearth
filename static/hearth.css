@@ -648,3 +648,14 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 0 14
 .login-card { width: min(420px, 100%); }
 .login-card h2 { margin: 0; }
 .warn-text { color: var(--warn); }
+.sw-ports i { position: relative; overflow: hidden; }
+.sw-ports i::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--load, 0) * 100%); background: var(--hue, var(--cyan)); opacity: 0.85; }
+.sw-ports i.busy::after { background: var(--warn); }
+.port-tip .pt-spark-wrap { margin-top: 8px; }
+.port-tip .pt-spark { display: block; width: 100%; height: 38px; }
+.port-tip .pt-spark path { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.port-tip .pt-spark path.in { stroke: var(--cyan); }
+.port-tip .pt-spark path.out { stroke: var(--warn); opacity: 0.8; }
+.port-tip .pt-spark-wrap p { margin: 2px 0 0; color: var(--faint); font-size: 10px; letter-spacing: 0.06em; }
+.port-tip .pt-spark-wrap b.in { color: var(--cyan); }
+.port-tip .pt-spark-wrap b.out { color: var(--warn); }

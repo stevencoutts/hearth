@@ -970,6 +970,39 @@ function tipFacts(pairs) {
   return dl.childElementCount ? dl : null;
 }
 
+// last ~7 minutes of one port, in and out on a shared scale
+function portSpark(series) {
+  if (!series) return null;
+  const ins = series.in || [];
+  const outs = series.out || [];
+  const n = Math.max(ins.length, outs.length);
+  const top = Math.max(1, ...ins.filter((v) => v != null), ...outs.filter((v) => v != null));
+  if (n < 2) return null;
+  const w = 270, h = 38;
+  const path = (vals) => {
+    let d = "", pen = false;
+    vals.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      const x = (i / (n - 1)) * w, y = h - 2 - (v / top) * (h - 4);
+      d += (pen ? " L " : " M ") + x.toFixed(1) + " " + y.toFixed(1);
+      pen = true;
+    });
+    return d;
+  };
+  const ns = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs) => { const node = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v)); return node; };
+  const svgEl = make("svg", { viewBox: "0 0 " + w + " " + h, class: "pt-spark", "aria-hidden": "true" });
+  svgEl.append(make("path", { d: path(ins), class: "in" }), make("path", { d: path(outs), class: "out" }));
+  return el("div", { class: "pt-spark-wrap" }, [svgEl, el("p", {}, [el("b", { class: "in" }, ["↓"]), " ", el("b", { class: "out" }, ["↑"]), " · peak " + rateTextBytes(top) + " · last " + Math.round((n * 15) / 60) + " min"])]);
+}
+
+function rateTextBytes(v) {
+  const units = ["B/s", "KB/s", "MB/s", "GB/s"];
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return (i ? v.toFixed(1) : Math.round(v)) + " " + units[i];
+}
+
 function showPortTip(cell, p) {
   const info = p.info || {};
   const state = info.disabled ? "Disabled" : p.on ? "Up" : "Down";
@@ -981,10 +1014,13 @@ function showPortTip(cell, p) {
     ["Link", linkText],
     ["Media", info.media && info.media !== "GE" ? info.media : ""],
     ["PoE", info.poe],
-    ["Traffic", info.rx || info.tx ? "↓ " + (info.rx || "–") + "  ↑ " + (info.tx || "–") : ""],
+    ["Now", info.rate ? info.rate + (info.load != null ? " · " + Math.round(info.load * 100) + "%" : "") : ""],
+    ["Total", info.rx || info.tx ? "↓ " + (info.rx || "–") + "  ↑ " + (info.tx || "–") : ""],
     ["STP", info.stp && !/^(forwarding|disabled)$/i.test(info.stp) ? info.stp : ""],
   ]);
   if (facts) kids.push(facts);
+  const spark = portSpark(info.series);
+  if (spark) kids.push(spark);
   const hits = p.hits || [];
   if (p.link || hits.length || p.on) kids.push(el("h4", {}, [hits.length > 1 ? "Connected · " + hits.length : "Connected"]));
   if (p.link) {
@@ -1040,6 +1076,10 @@ function swCard(node, sw) {
     else if (hits.length) bits.push([hits[0].name, hits[0].ip].filter(Boolean).join(" "));
     const cell = el("i", { class: (on ? "on" : "") + (link ? " link" : ""), tabindex: "0", "aria-label": bits.join(", ") }, [port]);
     if (link) cell.style.setProperty("--hue", link.hue);
+    if (info.load) {
+      cell.style.setProperty("--load", Math.max(0.06, info.load));
+      if (info.load >= 0.5) cell.classList.add("busy");
+    }
     const show = () => showPortTip(cell, { port, on, info, link, hits });
     cell.addEventListener("pointerenter", show);
     cell.addEventListener("focus", show);
