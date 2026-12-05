@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 
 from .core import (
+    norm_mac,
     APPS,
     CONFIG_LOCK,
     Client,
@@ -148,10 +149,6 @@ def device_id(device: dict) -> str:
     if mac:
         return mac
     return "name:" + str(device_name(device)).lower()
-
-
-def norm_mac(value) -> str:
-    return str(value or "").strip().lower()
 
 
 def port_text(value) -> str:

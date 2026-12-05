@@ -1139,11 +1139,15 @@ function withFirewall(sw, fw) {
     const words = (t) => String(t || "").split(/[\s\-_]+/).filter(Boolean);
     const tag = words(short).pop().toLowerCase();
     const addr = f.src.address || "";
+    // the firewall's own interface MACs are the sure match; names and addresses are the fallback
+    const macs = new Map((f.src.macs || []).map((m) => [String(m.mac).toLowerCase(), m.name || m.device || ""]));
     const byTarget = new Map();
     attach.forEach((a) => {
       const w = words(a.name).map((x) => x.toLowerCase());
-      if ((tag && w.includes(tag) && w.includes("fw")) || (addr && a.ip === addr)) {
-        const iface = words(a.name).filter((x) => !["fw", tag].includes(x.toLowerCase())).join(" ");
+      const byMac = a.mac && macs.has(String(a.mac).toLowerCase());
+      if (byMac || (tag && w.includes(tag) && w.includes("fw")) || (addr && a.ip === addr)) {
+        const named = words(a.name).filter((x) => !["fw", tag].includes(x.toLowerCase())).join(" ");
+        const iface = byMac ? macs.get(String(a.mac).toLowerCase()) || named : named;
         const list = byTarget.get(a.sw) || [];
         const line = "port " + a.port + (iface ? " " + iface : "");
         if (!list.some((l) => l.startsWith("port " + a.port + " ") || l === "port " + a.port)) list.push(line);

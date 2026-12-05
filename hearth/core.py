@@ -418,3 +418,7 @@ def connect():
     if not url:
         raise RuntimeError("DATABASE_URL is not set")
     return psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT, options="-c statement_timeout=3000")
+
+
+def norm_mac(value) -> str:
+    return str(value or "").strip().lower()

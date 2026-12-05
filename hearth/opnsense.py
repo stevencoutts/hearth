@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlencode, urlparse
 
 from .core import (
+    norm_mac,
     Client,
     HISTORY,
     HISTORY_LIMIT,
@@ -242,6 +243,23 @@ def interface_items(payload) -> list[dict]:
             )
         return items
     return []
+
+
+def interface_macs(payload) -> list[dict]:
+    """Hardware addresses of the firewall's own interfaces, for finding the switch ports it is plugged into.
+    CARP virtual MACs (00:00:5e:00:01:xx) move with the master, so they are left out."""
+    found, seen = [], set()
+    for item in payload if isinstance(payload, list) else []:
+        if not isinstance(item, dict):
+            continue
+        mac = norm_mac(item.get("macaddr_hw") or item.get("macaddr"))
+        if not mac or mac in seen or mac.startswith("00:00:5e:00:01") or mac == "00:00:00:00:00:00":
+            continue
+        seen.add(mac)
+        desc = str(item.get("description") or "").strip()
+        name = desc if desc and desc.lower() != "unassigned interface" else str(item.get("identifier") or item.get("device") or "").strip()
+        found.append({"mac": mac, "name": name, "device": str(item.get("device") or "")})
+    return found
 
 
 def iter_interfaces(payload):
@@ -1254,6 +1272,7 @@ def collect_firewall_peer(address: str, token: str) -> dict:
         "gateways": ["/api/routes/gateway/status"],
         "disk": ["/api/diagnostics/system/system_disk", "/api/diagnostics/system/systemDisk"],
         "states": ["/api/diagnostics/firewall/pf_states", "/api/diagnostics/firewall/pfStates"],
+        "interfaces": ["/api/interfaces/overview/export"],
     }
     try:
         with ThreadPoolExecutor(max_workers=len(paths) + 1) as pool:
@@ -1278,7 +1297,7 @@ def collect_firewall_peer(address: str, token: str) -> dict:
             denied = True
         elif not error:
             ha_payloads.append(payload)
-    return present_peer(
+    peer = present_peer(
         address,
         info,
         resources,
@@ -1291,6 +1310,8 @@ def collect_firewall_peer(address: str, token: str) -> dict:
         disk,
         states,
     )
+    peer["macs"] = interface_macs(got["interfaces"][0])
+    return peer
 
 
 def collect_opnsense() -> dict:
@@ -1405,6 +1426,7 @@ def collect_opnsense() -> dict:
                 if show_discovered(found, str(presented.get("host") or "")):
                     peer = found
         with_peer_nodes(presented, ha_view, peer, host)
+        presented["nodes"][0]["macs"] = interface_macs(interfaces)
         log_payload, log_err = got["fwlog"]
         attach_firewall_log(presented, present_firewall_log(log_payload, log_err))
         presented["dns"] = dns
