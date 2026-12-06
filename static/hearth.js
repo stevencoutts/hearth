@@ -445,7 +445,7 @@ function throughputCard(chart, options) {
       el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
     ]),
     rates
-      ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, options.axis ? Math.max(4096, rateScale(pair)) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
@@ -1334,7 +1334,7 @@ function vpnCard() {
       selected: chart.id,
       storeKey: "hearth.vpn.iface",
       ranged: !!hist,
-      note: hist ? "" : "In is received from VPN peers, Out is sent to them.",
+      note: hist ? "" : "In is received through the tunnel, Out is sent into it.",
       onChange: draw,
     }));
   };
