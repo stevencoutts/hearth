@@ -659,3 +659,10 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 0 14
 .port-tip .pt-spark-wrap p { margin: 2px 0 0; color: var(--faint); font-size: 10px; letter-spacing: 0.06em; }
 .port-tip .pt-spark-wrap b.in { color: var(--cyan); }
 .port-tip .pt-spark-wrap b.out { color: var(--warn); }
+
+.uplink-graphs { display: grid; gap: 10px; }
+.uplink-graphs .panel-head h2 { margin: 0; }
+.uplink-group { margin: 6px 0 0; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.uplink-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; }
+.uplink-grid .spark { height: 170px; }
+.spark .ax { fill: var(--faint); font: 10px ui-monospace, "SF Mono", Menlo, monospace; }

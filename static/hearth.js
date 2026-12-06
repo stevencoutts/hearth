@@ -230,11 +230,25 @@ function linePath(points) {
   return d;
 }
 
+// round bandwidth marks (bytes/s, 1024 steps) up to about three, for a left axis
+function axisTicks(max) {
+  const units = ["B/s", "KB/s", "MB/s", "GB/s"];
+  let i = 0, m = max;
+  while (m >= 1024 && i < units.length - 1) { m /= 1024; i++; }
+  const raw = m / 4;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * pow).find((v) => v >= raw);
+  const ticks = [];
+  for (let k = 1; k * step <= m; k++) ticks.push({ value: k * step * Math.pow(1024, i), label: +(k * step).toFixed(1) + " " + units[i] });
+  return ticks;
+}
+
 function trendChart(series, yMax, label, box) {
   const wide = box && box.w;
   const w = wide ? box.w : 320;
   const h = box && box.h ? box.h : 112;
   const padX = wide ? 16 : 8;
+  const padL = box && box.axis ? 58 : padX;
   const padY = wide ? 18 : 12;
   const lone = wide ? 5 : 3.5;
   const halo = wide ? 14 : 9;
@@ -242,7 +256,7 @@ function trendChart(series, yMax, label, box) {
   const drawn = series.map((item) => plotted(item.values));
   const count = Math.max(1, ...drawn.map((values) => values.length));
   const peak = yMax > 0 ? yMax : 1;
-  const xOf = (i) => (count <= 1 ? w / 2 : padX + ((w - padX * 2) * i) / (count - 1));
+  const xOf = (i) => (count <= 1 ? w / 2 : padL + ((w - padL - padX) * i) / (count - 1));
   const yOf = (v) => padY + (h - padY * 2) * (1 - Math.max(0, Math.min(peak, v)) / peak);
   const base = h - padY;
   const runs = [];
@@ -288,9 +302,21 @@ function trendChart(series, yMax, label, box) {
   });
   const nodes = [];
   if (defs.length) nodes.push(svg("defs", {}, defs));
-  nodes.push(svg("line", { x1: padX, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+  if (box && box.axis) {
+    // left axis: faint gridlines with the bandwidth at each, so the scale can be read
+    const marks = [{ value: 0, label: "0" }].concat(axisTicks(peak));
+    marks.forEach((tick) => {
+      const y = yOf(tick.value);
+      if (tick.value > 0) nodes.push(svg("line", { x1: padL, y1: y.toFixed(1), x2: w - padX, y2: y.toFixed(1), stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "2 4", "vector-effect": "non-scaling-stroke" }));
+      const text = svg("text", { x: padL - 6, y: (y + 3).toFixed(1), class: "ax", "text-anchor": "end" });
+      text.textContent = tick.label;
+      nodes.push(text);
+    });
+    nodes.push(svg("line", { x1: padL, y1: padY, x2: padL, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+  }
+  nodes.push(svg("line", { x1: padL, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
   nodes.push(...areas, ...strokes);
-  return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", preserveAspectRatio: wide ? "none" : "xMidYMid meet", role: "img", "aria-label": label }, nodes);
+  return svg("svg", { viewBox: "0 0 " + w + " " + h, class: "spark", preserveAspectRatio: wide && !(box && box.axis) ? "none" : "xMidYMid meet", role: "img", "aria-label": label }, nodes);
 }
 
 function percentScale(values) {
@@ -365,7 +391,7 @@ function throughputCard(chart, options) {
       el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
     ]),
     rates
-      ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput", options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
   ]);
   if (options.note) card.append(el("p", { class: "host" }, [options.note]));
@@ -1142,6 +1168,7 @@ function withFirewall(sw, fw) {
     // the firewall's own interface MACs are the sure match; names and addresses are the fallback
     const macs = new Map((f.src.macs || []).map((m) => [String(m.mac).toLowerCase(), m.name || m.device || ""]));
     const byTarget = new Map();
+    const portsBy = new Map();
     attach.forEach((a) => {
       const w = words(a.name).map((x) => x.toLowerCase());
       const byMac = a.mac && macs.has(String(a.mac).toLowerCase());
@@ -1150,6 +1177,9 @@ function withFirewall(sw, fw) {
         const iface = byMac ? macs.get(String(a.mac).toLowerCase()) || named : named;
         const list = byTarget.get(a.sw) || [];
         const line = "port " + a.port + (iface ? " " + iface : "");
+        const seenPorts = portsBy.get(a.sw) || new Map();
+        seenPorts.set(String(a.port), iface || seenPorts.get(String(a.port)) || "");
+        portsBy.set(a.sw, seenPorts);
         if (!list.some((l) => l.startsWith("port " + a.port + " ") || l === "port " + a.port)) list.push(line);
         else if (iface) list[list.findIndex((l) => l.startsWith("port " + a.port))] = line;
         byTarget.set(a.sw, list);
@@ -1158,8 +1188,9 @@ function withFirewall(sw, fw) {
     byTarget.forEach((lines, sw_id) => {
       lines.sort((x, y) => parseInt(x.slice(5), 10) - parseInt(y.slice(5), 10));
       const tree = edges.find((e) => e.from === f.id && e.to === sw_id);
-      if (tree) tree.text = lines.concat(tree.text ? [tree.text] : []);
-      else links.push({ from: f.id, to: sw_id, text: lines });
+      const ports = Array.from(portsBy.get(sw_id) || []).map(([port, label]) => ({ port, label })).sort((x, y) => x.port - y.port);
+      if (tree) { tree.text = lines.concat(tree.text ? [tree.text] : []); tree.ports = ports; }
+      else links.push({ from: f.id, to: sw_id, text: lines, ports });
     });
   });
   if (fws.length > 1) links.push({ from: primary.id, to: fws.find((f) => f !== primary).id, ha: true, text: "HA" });
@@ -1173,6 +1204,75 @@ function withNas(sw, nas) {
     ? Object.assign({}, n, { model: nas.product + (nas.headline ? " · " + nas.headline + nas.unit : ""), tone: nas.tone, state: nas.status_label })
     : n));
   return Object.assign({}, sw, { nodes });
+}
+
+// Uplink graphs: the busiest links in the lab, each drawn from the switch port at one end of it
+function sumSeries(lists) {
+  const n = Math.max(0, ...lists.map((l) => l.length));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const vals = lists.map((l) => l[i]).filter((v) => typeof v === "number");
+    out.push(vals.length ? vals.reduce((a, b) => a + b, 0) : null);
+  }
+  return out;
+}
+
+function uplinkChart(graph, switchId, ports, name, device) {
+  const node = (graph.nodes || []).find((n) => n.id === switchId);
+  const infos = ports.map((p) => (node && node.port_info || []).find((i) => String(i.idx) === String(p))).filter(Boolean);
+  const ins = sumSeries(infos.map((i) => (i.series && i.series.in) || []));
+  const outs = sumSeries(infos.map((i) => (i.series && i.series.out) || []));
+  const last = (list) => { for (let i = list.length - 1; i >= 0; i--) if (typeof list[i] === "number") return list[i]; return null; };
+  const text = (v) => (v == null ? "–" : rateTextBytes(v));
+  return { name, device, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
+}
+
+function uplinkEntries(graph) {
+  const byId = new Map((graph.nodes || []).map((n) => [n.id, n]));
+  const short = (n) => String(n.name).replace(/^Switch-/, "").split(".")[0];
+  const groups = { fw: [], sw: [], nas: [] };
+  (graph.edges || []).concat(graph.links || []).forEach((e) => {
+    const from = byId.get(e.from), to = byId.get(e.to);
+    if (!from || !to || e.ha) return;
+    if (to.kind === "switch" && from.kind !== "switch") {
+      // the firewall's internal side only: ports labelled internal, else the switch's own uplink port to that firewall
+      let ports = (e.ports || []).filter((p) => /\b(internal|lan)\b/i.test(p.label || ""));
+      if (!ports.length) {
+        const up = swLinks(to, graph).find((l) => l.up && l.name === short(from));
+        ports = up ? up.ports.map((port) => ({ port, label: "" })) : [];
+      }
+      if (ports.length) groups.fw.push({ switch: to, other: from, ports: ports.map((p) => String(p.port)), labels: [] });
+    } else if (to.kind === "switch" && from.kind === "switch") {
+      const own = (/port\s+(\d+)/i.exec(to.uplink_note || "") || [])[1];
+      const ports = e.members && e.members.length ? e.members.map(String) : own ? [own] : [];
+      if (ports.length) groups.sw.push({ switch: to, other: from, ports, labels: [] });
+    } else if (from.kind === "switch" && to.kind === "device" && /nas/i.test(to.name) && e.port != null) {
+      groups.nas.push({ switch: from, other: to, ports: [String(e.port)], labels: [] });
+    }
+  });
+  return { groups, short };
+}
+
+function uplinkSection(graph) {
+  const { groups, short } = uplinkEntries(graph);
+  const defs = [
+    { key: "fw", title: "Firewall to switch", empty: "No firewall link found" },
+    { key: "sw", title: "Switch to switch", empty: "No switch uplinks found" },
+    { key: "nas", title: "Switch to NAS", empty: "No NAS link found" },
+  ];
+  const kids = [el("div", { class: "panel-head" }, [el("h2", {}, ["Uplink ports"]), el("p", { class: "host" }, ["Recent traffic on the switch port at each link. In arrives at the switch, Out leaves it."])])];
+  defs.forEach((d) => {
+    const list = groups[d.key];
+    const cards = list.map((u) => {
+      const ports = u.ports.join("+");
+      const title = d.key === "sw" ? short(u.switch) + " → " + short(u.other) : d.key === "nas" ? short(u.switch) + " → " + short(u.other) : short(u.other) + " internal";
+      const chart = uplinkChart(graph, u.switch.id, u.ports, title, "port " + ports + " on " + short(u.switch) + (u.labels.length ? " · " + u.labels.join(", ") : "") + (u.ports.length > 1 ? " · summed" : ""));
+      return throughputCard(chart, { axis: true });
+    });
+    kids.push(el("h3", { class: "uplink-group" }, [d.title]));
+    kids.push(cards.length ? el("div", { class: "uplink-grid" }, cards) : el("p", { class: "empty" }, [d.empty]));
+  });
+  return el("section", { class: "uplink-graphs" }, kids);
 }
 
 function renderSwitching(data) {
@@ -1189,6 +1289,7 @@ function renderSwitching(data) {
   const graph = withLinkHues(withFirewall(withNas(sw, data.sources.unas), data.sources.opnsense));
   if (nodes.length) board.append(el("div", { class: "sw-cards" }, nodes.map((n) => swCard(graph.nodes.find((g) => g.id === n.id) || n, graph))));
   else board.append(fillPanel("Switches", rows, "No UniFi switches reported"));
+  if (nodes.length) board.append(uplinkSection(graph));
   if (sw.throughput) {
     const card = throughputCard(sw.throughput, { wide: true });
     const note = el("p", { class: "host" }, ["Summed over every switch, from byte counters. Traffic crossing an uplink counts at both ends."]);
