@@ -1354,7 +1354,9 @@ function renderSwitching(data) {
   else board.append(fillPanel("Switches", rows, "No UniFi switches reported"));
   if (nodes.length) board.append(uplinkSection(graph));
   if (sw.throughput) {
-    const card = throughputCard(sw.throughput, { wide: true });
+    const hist = historyFor("switching");
+    const ranged = !!(hist && hist.throughput);
+    const card = throughputCard(ranged ? hist.throughput : sw.throughput, { wide: true, ranged });
     const note = el("p", { class: "host" }, ["Summed over every switch, from byte counters. Traffic crossing an uplink counts at both ends."]);
     const legend = card.querySelector(".legend");
     if (legend) card.insertBefore(note, legend);
@@ -1596,8 +1598,22 @@ function experienceChart(columns) {
   }, parts);
 }
 
+// the chart has 30 slots, so longer ranges are averaged down into 30 columns
+function condensed(columns, slots) {
+  if (columns.length <= slots) return columns;
+  const keys = ["excellent", "good", "fair", "poor"];
+  return Array.from({ length: slots }, (_, i) => {
+    const part = columns.slice(Math.floor((i * columns.length) / slots), Math.floor(((i + 1) * columns.length) / slots));
+    const out = {};
+    keys.forEach((key) => { out[key] = Math.round(part.reduce((sum, col) => sum + col[key], 0) / part.length); });
+    return out;
+  });
+}
+
 function experiencePanel(wl) {
-  const columns = experienceColumns(wl.experience);
+  const found = historyFor("experience");
+  const ranged = !!(found && found.excellent && found.excellent.length);
+  const columns = condensed(experienceColumns(ranged ? found : wl.experience), 30);
   const latest = columns.length ? columns[columns.length - 1] : null;
   const scored = latest ? latest.excellent + latest.good + latest.fair + latest.poor : 0;
   const any = columns.some((col) => col.excellent + col.good + col.fair + col.poor > 0);
@@ -1607,6 +1623,7 @@ function experiencePanel(wl) {
       el("p", { class: "host" }, [
         scored ? scored + (scored === 1 ? " client with a signal" : " clients with a signal") : "No signal reported",
       ]),
+      rangeBar(),
     ]),
   ]);
   if (any) {
@@ -1615,7 +1632,7 @@ function experiencePanel(wl) {
     [["excellent", "Excellent"], ["good", "Good"], ["fair", "Fair"], ["poor", "Poor"]].forEach((item) => {
       key.append(el("span", { class: item[0] }, [el("b", {}, [String(latest[item[0]])]), item[1]]));
     });
-    key.append(el("span", { class: "samples" }, [columns.length + (columns.length === 1 ? " sample" : " samples")]));
+    key.append(el("span", { class: "samples" }, [ranged ? RANGE_NOTES[histRange] : columns.length + (columns.length === 1 ? " sample" : " samples")]));
     panel.append(key);
   }
   return panel;
@@ -2638,7 +2655,7 @@ function ovChip(label, value) {
 
 function ovSpark(series) {
   const lines = (series || [])
-    .map((list) => (Array.isArray(list) ? list : []).map(Number).filter(Number.isFinite))
+    .map((list) => softened((Array.isArray(list) ? list : []).map(Number).filter(Number.isFinite)))
     .filter((list) => list.length > 1);
   if (!lines.length) return null;
   const w = 120;
