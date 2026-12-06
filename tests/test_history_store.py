@@ -75,3 +75,20 @@ def test_roll_keeps_last_counter_and_averages_gauges():
 def test_roll_leaves_counters_only_sources_alone():
     rolled = app.roll_samples("switching", [{"t": 1.0, "switches": ["a"]}, {"t": 2.0, "switches": ["b"]}], 60)
     assert rolled == [{"t": 2.0, "switches": ["b"]}]
+
+
+def test_shape_history_reuses_the_live_series_code():
+    samples = [
+        {"t": 0.0, "cpu": 10, "mem": 50, "ifaces": [{"id": "wan", "name": "WAN", "device": "igb0", "physical": True, "rx": 0, "tx": 0}]},
+        {"t": 60.0, "cpu": 20, "cpu_max": 40, "mem": 50, "ifaces": [{"id": "wan", "name": "WAN", "device": "igb0", "physical": True, "rx": 6000, "tx": 0}]},
+    ]
+    shaped = app.shape_history("firewall", samples)
+    assert shaped["t"] == [0.0, 60.0]
+    assert shaped["cpu_max"] == [10, 40]
+    assert shaped["interfaces"][0]["in"][-1] == 100  # 6000 bytes over 60s
+    ports = app.shape_history("switching", [
+        {"t": 0.0, "switches": [{"id": "s", "rx": 0, "tx": 0, "ports": {"1": [0, 0]}}]},
+        {"t": 10.0, "switches": [{"id": "s", "rx": 0, "tx": 0, "ports": {"1": [1000, 0]}}]},
+    ])["ports"]
+    assert ports["s"]["1"]["in"][-1] == 100
+    assert app.shape_history("experience", [{"t": 1.0, "good": 3}])["good"] == [3]
