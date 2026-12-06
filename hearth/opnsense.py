@@ -371,6 +371,31 @@ def counter_rate(prev, curr, dt: float) -> float | None:
     return delta / dt
 
 
+def held_rates(points: list[tuple], hold: int = 6) -> list:
+    """One rate per poll from counters that only refresh every few polls (UniFi switches and APs).
+
+    A repeated value is "no news yet", not zero traffic. When the counter next moves, its delta is spread over the
+    whole span since it last moved. Until then the last rate is held, and after `hold` polls without a move the
+    link reads as idle. points is (time, counter or None) per poll; a None starts the series again.
+    """
+    out: list = [None] * len(points)
+    anchor = None  # index where the counter last moved, or where the series began
+    rate = None
+    for i, (t, value) in enumerate(points):
+        if value is None:
+            anchor, rate = None, None
+        elif anchor is None:
+            anchor = i
+        elif value != points[anchor][1]:
+            rate = counter_rate(points[anchor][1], value, t - points[anchor][0])
+            for j in range(anchor + 1, i + 1):
+                out[j] = rate
+            anchor = i
+        else:
+            out[i] = 0.0 if i - anchor > hold else rate
+    return out
+
+
 def push_sample(history: list, sample: dict) -> None:
     history.append(sample)
     overflow = len(history) - HISTORY_LIMIT
@@ -411,7 +436,12 @@ def choose_iface(history: list[dict]) -> dict | None:
     return max(pool, key=lambda item: (_bytes_moved(item["points"]), item["last_bytes"]))
 
 
-def throughput_series(history: list[dict], chosen: dict) -> tuple[list, list]:
+def throughput_series(history: list[dict], chosen: dict, hold: bool = False) -> tuple[list, list]:
+    if hold:
+        # counters that refresh every few polls: see held_rates
+        rows = [next((item for item in sample.get("ifaces") or [] if item.get("id") == chosen["id"]), None) for sample in history]
+        stamps = [sample["t"] for sample in history]
+        return tuple([chart_num(v) for v in held_rates([(t, (row or {}).get(key)) for t, row in zip(stamps, rows)])] for key in ("rx", "tx"))
     incoming: list = []
     outgoing: list = []
     prev = None

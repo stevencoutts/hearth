@@ -52,6 +52,7 @@ from .core import (
 from .opnsense import (
     choose_iface,
     counter_rate,
+    held_rates,
     latest_number,
     push_sample,
     rate_text,
@@ -1258,28 +1259,21 @@ def switch_throughput(history: list[dict], bucket: str = "switches", total: bool
     total = total and (len(latest) > 1 or bucket != "aps")
     if total:
         # ponytail: sums every device in the bucket; switch traffic crossing an uplink counts at both ends
-        for sample in adapted:
-            parts = sample["ifaces"]
-            if len(parts) < len(latest) or any(i["rx"] is None or i["tx"] is None for i in parts):
-                sample["ifaces"] = []
-                continue
-            sample["ifaces"] = [{"id": "total", "name": "Network", "device": "", "physical": True,
-                                 "rx": sum(i["rx"] for i in parts), "tx": sum(i["tx"] for i in parts)}]
+        # Each device refreshes its counters on its own schedule, so hold each one's rate before adding them up.
+        per = []
+        for dev in latest:
+            only = [{"t": s["t"], "ifaces": [i for i in s["ifaces"] if i["id"] == dev]} for s in adapted]
+            per.append(throughput_series(only, {"id": dev}, hold=True))
+        add = lambda lists: [None if any(v is None for v in vals) else sum(vals) for vals in zip(*lists)]  # noqa: E731
+        incoming, outgoing = add([p[0] for p in per]), add([p[1] for p in per])
         noun = "APs" if bucket == "aps" else "switches"
         name, device = f"All {noun}", f"{len(latest)} {noun}"
-    chosen = choose_iface(adapted)
-    if not chosen:
-        return None
-    incoming, outgoing = throughput_series(adapted, chosen)
-    if total:
-        # ponytail: UniFi refreshes switch counters every few polls, so raw rates alternate 0 and spike
-        def smooth(series):
-            out = []
-            for i in range(len(series)):
-                win = [v for v in series[max(0, i - 2): i + 1] if v is not None]
-                out.append(sum(win) / len(win) if win else None)
-            return out
-        incoming, outgoing = smooth(incoming), smooth(outgoing)
+        chosen = {"name": name, "device": device}
+    else:
+        chosen = choose_iface(adapted)
+        if not chosen:
+            return None
+        incoming, outgoing = throughput_series(adapted, chosen, hold=True)
     return {
         "name": name or chosen["name"],
         "device": device or chosen["device"],
@@ -1302,28 +1296,12 @@ def port_counters(device: dict) -> dict:
 
 
 def port_series(history: list[dict], switch: str, port: str) -> tuple[list, list]:
-    """Smoothed per-poll rates for one port. UniFi refreshes counters every few polls, so raw rates jump."""
-    incoming, outgoing, prev, prev_t = [], [], None, None
+    """Per-poll rates for one port. UniFi refreshes counters every few polls, so see held_rates."""
+    pairs = []
     for sample in history:
         entry = next((item for item in sample.get("switches") or [] if item.get("id") == switch), None)
-        pair = ((entry or {}).get("ports") or {}).get(port)
-        if pair is None or prev is None:
-            incoming.append(None)
-            outgoing.append(None)
-        else:
-            dt = sample["t"] - prev_t
-            incoming.append(counter_rate(prev[0], pair[0], dt))
-            outgoing.append(counter_rate(prev[1], pair[1], dt))
-        prev, prev_t = (pair, sample["t"]) if pair is not None else (None, None)
-
-    def smooth(series):
-        out = []
-        for i in range(len(series)):
-            win = [v for v in series[max(0, i - 2): i + 1] if v is not None]
-            out.append(round(sum(win) / len(win)) if win else None)
-        return out
-
-    return smooth(incoming), smooth(outgoing)
+        pairs.append((sample["t"], ((entry or {}).get("ports") or {}).get(port)))
+    return tuple([None if v is None else round(v) for v in held_rates([(t, None if pair is None else pair[k]) for t, pair in pairs])] for k in (0, 1))
 
 
 def with_port_rates(graph: dict, history: list[dict]) -> None:
