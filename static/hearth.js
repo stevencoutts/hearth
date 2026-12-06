@@ -222,6 +222,21 @@ function plotted(values) {
   return series.slice(start);
 }
 
+// 3-point moving average so one noisy sample doesn't spike the line; gaps (non-numbers) stay gaps
+function softened(values) {
+  return values.map((v, i) => {
+    if (typeof v !== "number") return v;
+    const near = [values[i - 1], v, values[i + 1]].filter((x) => typeof x === "number");
+    return near.reduce((a, b) => a + b, 0) / near.length;
+  });
+}
+
+// round a scale up to 1/2/5 x 10^n so it holds still while the window slides
+function steady(peak) {
+  const pow = Math.pow(10, Math.floor(Math.log10(peak)));
+  return [1, 2, 5, 10].map((k) => k * pow).find((v) => v >= peak);
+}
+
 function linePath(points) {
   const n = (v) => v.toFixed(1);
   if (!points.length) return "";
@@ -253,7 +268,7 @@ function trendChart(series, yMax, label, box) {
   const lone = wide ? 5 : 3.5;
   const halo = wide ? 14 : 9;
   const endDot = wide ? 4.2 : 3.2;
-  const drawn = series.map((item) => plotted(item.values));
+  const drawn = series.map((item) => softened(plotted(item.values)));
   const count = Math.max(1, ...drawn.map((values) => values.length));
   const peak = yMax > 0 ? yMax : 1;
   const xOf = (i) => (count <= 1 ? w / 2 : padL + ((w - padL - padX) * i) / (count - 1));
@@ -323,13 +338,13 @@ function percentScale(values) {
   const nums = plotted(values).filter((value) => typeof value === "number");
   const peak = nums.reduce((max, value) => Math.max(max, value), 0);
   if (peak <= 0) return 100;
-  return Math.min(100, Math.max(16, peak * 1.55));
+  return Math.min(100, Math.max(16, steady(peak * 1.3)));
 }
 
 function rateScale(series) {
   const nums = series.flatMap((item) => plotted(item.values).filter((value) => typeof value === "number"));
   const peak = nums.reduce((max, value) => Math.max(max, value), 0);
-  return peak > 0 ? peak * 1.45 : 1;
+  return peak > 0 ? steady(peak * 1.3) : 1;
 }
 
 function meterText(src, label) {
