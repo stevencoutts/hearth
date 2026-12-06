@@ -1,0 +1,53 @@
+"""VPN throughput from cAdvisor's per-container interface counters."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import app  # noqa: E402
+from hearth.vpn import parse_counters, vpn_charts  # noqa: E402
+
+METRICS = """\
+# HELP container_network_receive_bytes_total Cumulative count of bytes received
+container_network_receive_bytes_total{image="kine/wg-access:local",interface="eth0",name="kine-wg-access"} 1.362205324e+09 1796590710092
+container_network_receive_bytes_total{image="kine/wg-access:local",interface="wg0",name="kine-wg-access"} 2.965782e+07 1796590710092
+container_network_receive_bytes_total{image="kine/wg-access:local",interface="wgexit",name="kine-wg-access"} 1.15387098e+09 1796590710092
+container_network_transmit_bytes_total{image="kine/wg-access:local",interface="eth0",name="kine-wg-access"} 1.399625382e+09 1796590710092
+container_network_transmit_bytes_total{image="kine/wg-access:local",interface="wg0",name="kine-wg-access"} 1.184173128e+09 1796590710092
+container_network_transmit_bytes_total{image="kine/wg-access:local",interface="wgexit",name="kine-wg-access"} 7.3492994e+07 1796590710092
+container_network_receive_bytes_total{image="x",interface="wg0",name="some-other-container"} 5 1796590710092
+"""
+
+
+def test_parse_counters():
+    found = parse_counters(METRICS, "kine-wg-access")
+    assert sorted(found) == ["wg0", "wgexit"], "the container's own eth0 and other containers are left out"
+    assert found["wg0"] == {"rx": 29657820.0, "tx": 1184173128.0}
+    assert sorted(parse_counters(METRICS, "kine-wg-access", {"eth0"})) == ["eth0"], "VPN_INTERFACES overrides the filter"
+    assert parse_counters(METRICS, "missing") == {}
+
+
+def test_charts_and_history_shape():
+    def sample(i, rx, tx):
+        return {"t": 15.0 * i, "ifaces": [
+            {"id": "wg0", "name": "wg0", "device": "kine-wg-access", "physical": True, "rx": rx, "tx": tx},
+            {"id": "wgexit", "name": "wgexit", "device": "kine-wg-access", "physical": True, "rx": 0, "tx": 0},
+        ]}
+
+    history = [sample(0, 0, 0), sample(1, 1500, 15000), sample(2, 3000, 30000)]
+    charts = vpn_charts(history)
+    assert [c["id"] for c in charts] == ["wg0", "wgexit"]
+    assert charts[0]["in"] == [None, 100, 100] and charts[0]["out"] == [None, 1000, 1000]
+    assert charts[0]["out_text"], "the legend text is filled in"
+    assert app.shape_history("vpn", history)["interfaces"][0]["in"] == [None, 100, 100]
+    assert vpn_charts([]) == []
+
+
+def test_unset_is_idle_and_never_alarms():
+    idle = app.empty_sources()["vpn"]
+    assert idle["configured"] is False
+    down = dict(idle, configured=True, ok=False, tone="bad")
+    quiet = {"unifi": {"configured": True, "ok": True, "tone": "ok"}, "vpn": down}
+    assert app.summarize(quiet)["label"] == "Needs a look" and app.summarize(quiet)["tone"] == "warn", "a dead VPN reading only warns"

@@ -36,6 +36,8 @@ SWITCH_HISTORY: list[dict] = []
 WIFI_HISTORY: list[dict] = []
 # One Wi-Fi experience sample per fresh poll. Counts only, never a padded curve.
 EXPERIENCE_HISTORY: list[dict] = []
+# One sample per poll of the VPN container's interface counters (see vpn.py).
+VPN_HISTORY: list[dict] = []
 TIMEOUT = 6
 SHELL_PATHS = {"/", "/index.html", "/overview", "/security", "/switching", "/wireless", "/dns", "/storage", "/crowdsec", "/admin"}
 APPS = {

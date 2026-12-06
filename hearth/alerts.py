@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from .core import POLL_SECONDS
 
 LEVELS = {"ok": 0, "warn": 1, "bad": 2}
-SOURCE_NAMES = {"unifi": "UniFi", "opnsense": "OPNsense", "dns": "Dnsmasq", "unas": "UNAS Pro", "pihole": "Pi-hole", "crowdsec": "CrowdSec"}
+SOURCE_NAMES = {"unifi": "UniFi", "opnsense": "OPNsense", "dns": "Dnsmasq", "unas": "UNAS Pro", "pihole": "Pi-hole", "crowdsec": "CrowdSec", "vpn": "VPN throughput"}
 
 
 def setting(name: str, default: str = "") -> str:

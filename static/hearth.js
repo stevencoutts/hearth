@@ -433,7 +433,7 @@ function throughputCard(chart, options) {
       select.append(opt);
     }
     select.addEventListener("change", () => {
-      try { localStorage.setItem("hearth.security.iface", select.value); } catch (err) { /* the chart still redraws */ }
+      try { localStorage.setItem(options.storeKey || "hearth.security.iface", select.value); } catch (err) { /* the chart still redraws */ }
       if (options.onChange) options.onChange(select.value);
     });
     top.append(select);
@@ -1315,6 +1315,33 @@ function uplinkEntries(graph) {
   return { groups, short };
 }
 
+// WireGuard throughput, read by the poller from cAdvisor (see hearth/vpn.py). Joins the firewall links.
+function vpnCard() {
+  const src = statusData && statusData.sources && statusData.sources.vpn;
+  if (!src || !src.configured || !src.ok) return null;
+  const found = historyFor("vpn");
+  const hist = found && found.interfaces && found.interfaces.length ? found : null;
+  const list = ((hist ? hist.interfaces : src.charts && src.charts.interfaces) || []).map((i) => Object.assign({}, i, { name: "VPN · " + i.name }));
+  if (!list.length) return null;
+  let saved = "";
+  try { saved = localStorage.getItem("hearth.vpn.iface") || ""; } catch (err) { saved = ""; }
+  const mount = el("div", { class: "vpn-card" });
+  const draw = (id) => {
+    const chart = list.find((i) => i.id === id) || list[0];
+    mount.replaceChildren(throughputCard(chart, {
+      axis: true,
+      choices: list,
+      selected: chart.id,
+      storeKey: "hearth.vpn.iface",
+      ranged: !!hist,
+      note: hist ? "" : "In is received from VPN peers, Out is sent to them.",
+      onChange: draw,
+    }));
+  };
+  draw(saved);
+  return mount;
+}
+
 function uplinkSection(graph) {
   const { groups, short } = uplinkEntries(graph);
   const defs = [
@@ -1332,6 +1359,10 @@ function uplinkSection(graph) {
       const chart = uplinkChart(graph, u.switch.id, u.ports, title, "port " + ports + " on " + short(u.switch) + (u.labels.length ? " · " + u.labels.join(", ") : "") + (u.ports.length > 1 ? " · summed" : ""), hist);
       return throughputCard(chart, { axis: true });
     });
+    if (d.key === "fw") {
+      const vpn = vpnCard();
+      if (vpn) cards.push(vpn);
+    }
     kids.push(el("h3", { class: "uplink-group" }, [d.title]));
     kids.push(cards.length ? el("div", { class: "uplink-grid" }, cards) : el("p", { class: "empty" }, [d.empty]));
   });

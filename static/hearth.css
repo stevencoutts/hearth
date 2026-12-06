@@ -665,4 +665,5 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 0 14
 .uplink-group { margin: 6px 0 0; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .uplink-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; }
 .uplink-grid .spark { height: 170px; }
+.vpn-card { display: contents; }
 .spark .ax { fill: var(--faint); font: 10px ui-monospace, "SF Mono", Menlo, monospace; }

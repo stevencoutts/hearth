@@ -29,6 +29,7 @@ from hearth.opnsense import *  # noqa: F401,F403,E402
 from hearth.unifi import *  # noqa: F401,F403,E402
 from hearth.unas import *  # noqa: F401,F403,E402
 from hearth.pihole import *  # noqa: F401,F403,E402
+from hearth.vpn import *  # noqa: F401,F403,E402
 from hearth.pihole import _PIHOLE, _PIHOLE_LOCK, _pihole_call  # noqa: E402
 
 INDEX = Path(__file__).with_name("index.html")
@@ -43,7 +44,7 @@ def summarize(sources: dict) -> dict:
         if not isinstance(item, dict) or not item.get("configured"):
             continue
         # A down Pi-hole or CrowdSec is not a network outage, so it only warns and never reads "Degraded".
-        if key in ("pihole", "crowdsec") and (item.get("tone") == "bad" or not item.get("ok")):
+        if key in ("pihole", "crowdsec", "vpn") and (item.get("tone") == "bad" or not item.get("ok")):
             side_down = True
             continue
         configured.append(item)
@@ -125,12 +126,13 @@ def admin_payload() -> dict:
     }
 
 
-PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas", "pihole", "crowdsec")
+PAGE_SOURCES = ("unifi", "opnsense", "dns", "unas", "pihole", "crowdsec", "vpn")
 HISTORY_BUCKETS = {
     "firewall": HISTORY,
     "switching": SWITCH_HISTORY,
     "wireless": WIFI_HISTORY,
     "experience": EXPERIENCE_HISTORY,
+    "vpn": VPN_HISTORY,
 }
 
 
@@ -170,6 +172,7 @@ def empty_sources() -> dict:
         "unas": idle_card("Storage", "UNAS Pro", "% used", "Set UNAS_URL and UNAS_API_KEY, or UNAS_USER and UNAS_PASSWORD."),
         "pihole": idle_card("DNS", "Pi-hole", "queries", "Set PIHOLE_URL and PIHOLE_PASSWORD or PIHOLE_API_KEY."),
         "crowdsec": idle_card("Intrusion", "CrowdSec", "local bans", CROWDSEC_HINT),
+        "vpn": idle_card("VPN", "VPN throughput", "B/s", VPN_HINT),
     }
 
 
@@ -338,6 +341,8 @@ def shape_history(name: str, samples: list[dict]) -> dict:
         out["ports"] = ports
     elif name == "wireless":
         out["throughput"] = switch_throughput(samples, "aps", total=True)
+    elif name == "vpn":
+        out["interfaces"] = vpn_charts(samples)
     else:
         out.update(experience_series(samples))
     return out
@@ -385,13 +390,14 @@ def poll_devices() -> dict:
         fresh = load_store()
         SNAPSHOT.clear()
         SNAPSHOT.update(fresh)
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         futures = {
             "unifi": pool.submit(collect_unifi),
             "opnsense": pool.submit(collect_opnsense),
             "unas": pool.submit(collect_unas),
             "pihole": pool.submit(collect_pihole),
             "crowdsec": pool.submit(collect_crowdsec),
+            "vpn": pool.submit(collect_vpn),
         }
         sources = {name: future.result() for name, future in futures.items()}
     dns = sources["opnsense"].pop("dns", None)
