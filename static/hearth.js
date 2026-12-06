@@ -364,6 +364,44 @@ function chartCard(title, value, values) {
   ]);
 }
 
+// Range switch: "live" is the recent window in /api/status, the rest come from /api/history.
+// The page redraws every poll, so the choice and the fetched data live out here and drawing stays synchronous.
+const RANGE_LABELS = { live: "Live", "1h": "1h", "24h": "24h", "7d": "7d" };
+const RANGE_NOTES = { "1h": "Last hour · 15 s samples", "24h": "Last 24 hours · 1 min samples", "7d": "Last 7 days · 15 min samples" };
+let histRange = "live";
+try { histRange = localStorage.getItem("hearth.range") || "live"; } catch (err) { histRange = "live"; }
+if (!RANGE_LABELS[histRange]) histRange = "live";
+const histCache = {};
+
+function historyFor(name) {
+  if (histRange === "live") return null;
+  const key = name + "/" + histRange;
+  const hit = histCache[key] || (histCache[key] = { data: null, at: 0, busy: false });
+  if (!hit.busy && Date.now() - hit.at > 30000) {
+    hit.busy = true;
+    fetch("/api/history?name=" + name + "&range=" + histRange, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) hit.data = d; })
+      .catch(() => {})
+      .finally(() => { hit.busy = false; hit.at = Date.now(); if (statusData) render(statusData); });
+  }
+  return hit.data;
+}
+
+function rangeBar() {
+  const bar = el("div", { class: "theme range", role: "group", "aria-label": "Time range" });
+  for (const key of Object.keys(RANGE_LABELS)) {
+    const b = el("button", { type: "button", class: key === histRange ? "on" : "", "aria-pressed": key === histRange ? "true" : "false" }, [RANGE_LABELS[key]]);
+    b.addEventListener("click", () => {
+      histRange = key;
+      try { localStorage.setItem("hearth.range", key); } catch (err) { /* still applies this visit */ }
+      if (statusData) render(statusData);
+    });
+    bar.append(b);
+  }
+  return bar;
+}
+
 function throughputCard(chart, options) {
   options = options || {};
   if (!chart) {
@@ -386,6 +424,7 @@ function throughputCard(chart, options) {
   ];
   const choices = options.choices || [];
   const top = el("div", { class: "meter-top" }, choices.length ? [el("div", { class: "meter-name" }, heading)] : heading);
+  if (options.range) top.append(rangeBar());
   if (choices.length) {
     const select = el("select", { class: "iface", "aria-label": "Interface" });
     for (const item of choices) {
@@ -407,9 +446,10 @@ function throughputCard(chart, options) {
     ]),
     rates
       ? trendChart(pair, rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
-      : el("p", { class: "empty" }, ["Rate starts on the next poll"]),
+      : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
-  if (options.note) card.append(el("p", { class: "host" }, [options.note]));
+  const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
+  if (note) card.append(el("p", { class: "host" }, [note]));
   return card;
 }
 
@@ -424,6 +464,9 @@ function rememberedIface(charts, list) {
 
 function firewallThroughput(charts) {
   charts = charts || {};
+  const found = historyFor("firewall");
+  const hist = found && Array.isArray(found.interfaces) && found.interfaces.length ? found : null;
+  if (hist) charts = Object.assign({}, charts, { interfaces: hist.interfaces, throughput: null });
   const list = Array.isArray(charts.interfaces) && charts.interfaces.length
     ? charts.interfaces.slice()
     : (charts.throughput ? [charts.throughput] : []);
@@ -437,6 +480,8 @@ function firewallThroughput(charts) {
       selected: chart.id,
       note: fallback ? charts.note : "",
       wide: true,
+      range: true,
+      ranged: !!hist,
       onChange: draw,
     }));
   };
@@ -1232,11 +1277,13 @@ function sumSeries(lists) {
   return out;
 }
 
-function uplinkChart(graph, switchId, ports, name, device) {
+function uplinkChart(graph, switchId, ports, name, device, hist) {
   const node = (graph.nodes || []).find((n) => n.id === switchId);
   const infos = ports.map((p) => (node && node.port_info || []).find((i) => String(i.idx) === String(p))).filter(Boolean);
-  const ins = sumSeries(infos.map((i) => (i.series && i.series.in) || []));
-  const outs = sumSeries(infos.map((i) => (i.series && i.series.out) || []));
+  const hp = hist && hist.ports ? hist.ports[switchId] || {} : null;
+  const seriesOf = (i) => (hp ? hp[String(i.idx)] : i.series) || {};
+  const ins = sumSeries(infos.map((i) => seriesOf(i).in || []));
+  const outs = sumSeries(infos.map((i) => seriesOf(i).out || []));
   const last = (list) => { for (let i = list.length - 1; i >= 0; i--) if (typeof list[i] === "number") return list[i]; return null; };
   const text = (v) => (v == null ? "–" : rateTextBytes(v));
   return { name, device, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
@@ -1275,13 +1322,14 @@ function uplinkSection(graph) {
     { key: "sw", title: "Switch to switch", empty: "No switch uplinks found" },
     { key: "nas", title: "Switch to NAS", empty: "No NAS link found" },
   ];
-  const kids = [el("div", { class: "panel-head" }, [el("h2", {}, ["Uplink ports"]), el("p", { class: "host" }, ["Recent traffic on the switch port at each link. In arrives at the switch, Out leaves it."])])];
+  const hist = historyFor("switching");
+  const kids = [el("div", { class: "panel-head" }, [el("h2", {}, ["Uplink ports"]), el("p", { class: "host" }, ["Traffic on the switch port at each link. In arrives at the switch, Out leaves it." + (hist ? " " + RANGE_NOTES[histRange] + "." : "")]), rangeBar()])];
   defs.forEach((d) => {
     const list = groups[d.key];
     const cards = list.map((u) => {
       const ports = u.ports.join("+");
       const title = d.key === "sw" ? short(u.switch) + " → " + short(u.other) : d.key === "nas" ? short(u.switch) + " → " + short(u.other) : short(u.other) + " internal";
-      const chart = uplinkChart(graph, u.switch.id, u.ports, title, "port " + ports + " on " + short(u.switch) + (u.labels.length ? " · " + u.labels.join(", ") : "") + (u.ports.length > 1 ? " · summed" : ""));
+      const chart = uplinkChart(graph, u.switch.id, u.ports, title, "port " + ports + " on " + short(u.switch) + (u.labels.length ? " · " + u.labels.join(", ") : "") + (u.ports.length > 1 ? " · summed" : ""), hist);
       return throughputCard(chart, { axis: true });
     });
     kids.push(el("h3", { class: "uplink-group" }, [d.title]));
