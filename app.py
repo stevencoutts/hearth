@@ -120,7 +120,7 @@ def admin_payload() -> dict:
     return {
         "notice": "Signed in. Changes need the admin password." if auth.required() else "No admin password set. Anyone who can open this port can change these keys.",
         "login_required": auth.required(),
-        "alerts": {"targets": alerts.targets(), "level": "warn" if alerts.threshold() == 1 else "bad", "confirm": alerts.confirm_polls()},
+        "alerts": {"targets": alerts.targets(), "level": "warn" if alerts.threshold() == 1 else "bad", "confirm": alerts.confirm_polls(), "link_percent": round(alerts.link_watch()[0] * 100), "link_minutes": alerts.link_watch()[1] * POLL_SECONDS // 60},
         "connections": [connection_public(app) for app in APPS],
     }
 

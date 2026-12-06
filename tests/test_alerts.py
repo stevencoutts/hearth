@@ -103,3 +103,37 @@ def test_delivery():
     finally:
         server.shutdown()
         _env(**old)
+
+
+def _ports(load):
+    sources = _sources()
+    sources["unifi"]["switching"]["nodes"][0]["port_info"] = [
+        {"idx": "4", "up": True, "load": load, "speed": 1000, "name": "NAS", "rate": "↓ 118 MB/s  ↑ 2 MB/s"},
+        {"idx": "5", "up": False},
+    ]
+    return sources
+
+
+def test_saturated_link():
+    old = _env(ALERT_CONFIRM="2", ALERT_LEVEL=None, ALERT_LINK_PERCENT=None, ALERT_LINK_MINUTES=None)
+    try:
+        assert not [k for k in alerts.checks(_ports(0.99)) if k.startswith("link:")], "off unless ALERT_LINK_PERCENT is set"
+        os.environ["ALERT_LINK_PERCENT"], os.environ["ALERT_LINK_MINUTES"] = "90", "1"  # 1 minute = 4 polls
+        found = alerts.checks(_ports(0.95))
+        assert list(k for k in found if k.startswith("link:")) == ["link:aa:4"], "only live ports are watched"
+        a = alerts.Alerter()
+        for _ in range(3):
+            assert a.step(alerts.checks(_ports(0.95))) == []
+        assert a.step(alerts.checks(_ports(0.5))) == [], "a dip below the line restarts the count"
+        for _ in range(3):
+            assert a.step(alerts.checks(_ports(0.95))) == []
+        events = a.step(alerts.checks(_ports(0.95)))
+        assert [(e["key"], e["state"]) for e in events] == [("link:aa:4", "bad")]
+        assert alerts.headline(events[0]) == "Switch-Garage port 4 (NAS) is saturated"
+        assert events[0]["detail"].startswith("95% of 1000 Mb/s")
+        assert a.step(alerts.checks(_ports(0.95))) == [], "still saturated sends nothing"
+        assert a.step(alerts.checks(_ports(0.2))) == []
+        events = a.step(alerts.checks(_ports(0.2)))
+        assert [(e["key"], e["state"]) for e in events] == [("link:aa:4", "ok")], "recovery uses the normal 2-poll window"
+    finally:
+        _env(**old)

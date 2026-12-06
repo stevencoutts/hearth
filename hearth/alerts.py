@@ -9,10 +9,13 @@ recovery. Nothing is sent until NTFY_URL or ALERT_WEBHOOK_URL is set.
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 import urllib.request
 from datetime import datetime, timezone
+
+from .core import POLL_SECONDS
 
 LEVELS = {"ok": 0, "warn": 1, "bad": 2}
 SOURCE_NAMES = {"unifi": "UniFi", "opnsense": "OPNsense", "dns": "Dnsmasq", "unas": "UNAS Pro", "pihole": "Pi-hole", "crowdsec": "CrowdSec"}
@@ -43,6 +46,18 @@ def confirm_polls() -> int:
         return 2
 
 
+def link_watch() -> tuple[float, int]:
+    """(load, polls) for the saturated-link alert. ALERT_LINK_PERCENT is the share of link speed, off when unset."""
+    try:
+        percent = float(setting("ALERT_LINK_PERCENT", "0"))
+        minutes = float(setting("ALERT_LINK_MINUTES", "5"))
+    except ValueError:
+        return 0.0, 1
+    if not 0 < percent <= 100:
+        return 0.0, 1
+    return percent / 100, max(1, math.ceil(max(minutes, 0) * 60 / POLL_SECONDS))
+
+
 def _state(item: dict) -> str:
     if not item.get("ok"):
         return "bad"
@@ -65,6 +80,7 @@ def checks(sources: dict) -> dict[str, dict]:
             if isinstance(node, dict) and node.get("kind") == "switch":
                 state = "bad" if node.get("tone") == "bad" else "ok"
                 found[f"switch:{node.get('id')}"] = {"name": node.get("name") or "Switch", "state": state, "detail": str(node.get("state") or "")}
+                found.update(link_checks(node))
         for row in (unifi.get("wireless") or {}).get("details") or []:
             if isinstance(row, dict) and row.get("id"):
                 state = "bad" if row.get("tone") == "bad" else "ok"
@@ -74,6 +90,31 @@ def checks(sources: dict) -> dict[str, dict]:
         if isinstance(node, dict) and (node.get("name") or node.get("address")):
             label = node.get("name") or node.get("address")
             found[f"firewall:{label}"] = {"name": label, "state": "ok" if node.get("ok") else "bad", "detail": str(node.get("role") or "")}
+    return found
+
+
+def link_checks(node: dict) -> dict[str, dict]:
+    """One check per live switch port: bad while its busier direction stays at or above ALERT_LINK_PERCENT of the link speed.
+
+    The port keeps a check at every poll (ok or bad) so its recovery is sent. The bad state has to hold for
+    ALERT_LINK_MINUTES of polls in a row, so a burst that dips below the line starts the count again.
+    """
+    limit, polls = link_watch()
+    if not limit:
+        return {}
+    found = {}
+    for port in node.get("port_info") or []:
+        load = port.get("load")
+        if not port.get("up") or not isinstance(load, (int, float)):
+            continue
+        label = f"{node.get('name') or 'Switch'} port {port.get('idx')}" + (f" ({port['name']})" if port.get("name") else "")
+        found[f"link:{node.get('id')}:{port.get('idx')}"] = {
+            "name": label,
+            "state": "bad" if load >= limit else "ok",
+            "detail": f"{round(load * 100)}% of {port.get('speed') or '?'} Mb/s · {port.get('rate') or ''}".strip(" ·"),
+            "kind": "link",
+            "confirm": polls,
+        }
     return found
 
 
@@ -101,11 +142,12 @@ class Alerter:
                 seen, count = self.pending.get(key, (shown, 0))
                 count = count + 1 if seen == shown else 1
                 self.pending[key] = (shown, count)
-                if count < need:
+                # a check can ask for a longer hold before it goes bad; recovery always uses the normal window
+                if count < (check.get("confirm", need) if shown != "ok" else need):
                     continue
                 self.pending.pop(key, None)
                 self.told[key] = shown
-                events.append({"key": key, "name": check["name"], "state": shown, "previous": was, "detail": check.get("detail", "")})
+                events.append({"key": key, "name": check["name"], "state": shown, "previous": was, "detail": check.get("detail", ""), "kind": check.get("kind", "")})
             # something that vanished (unplugged from the controller, source unset) is forgotten quietly
             for key in list(self.told):
                 if key not in current:
@@ -120,6 +162,8 @@ def headline(event: dict) -> str:
     name = event["name"]
     if event["state"] == "ok":
         return f"{name} recovered"
+    if event.get("kind") == "link":
+        return f"{name} is saturated"
     return f"{name} {'needs a look' if event['state'] == 'warn' else 'is down'}"
 
 

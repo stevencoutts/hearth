@@ -77,6 +77,8 @@ With no `HEARTH_ADMIN_PASSWORD`, Hearth stays open as before and Admin says so i
 
 Set `NTFY_URL` (the full topic URL, ntfy.sh or your own server, with `NTFY_TOKEN` for a protected topic) and/or `ALERT_WEBHOOK_URL`. After each poll Hearth checks every configured source, switch, access point, and firewall node. Something has to stay in a new state for `ALERT_CONFIRM` polls (default 2, so 30 seconds) before Hearth sends anything, so one missed poll stays quiet. An outage sends one message and its recovery one more. Only outages alert by default; `ALERT_LEVEL=warn` adds warnings such as gateway loss or delay. The webhook receives a JSON POST with `key`, `name`, `state`, `previous`, `detail`, `title`, and `time`. Alert state lives in memory, so a restart during an outage sends it again.
 
+**Saturated links.** Set `ALERT_LINK_PERCENT` (for example `90`) to also alert when a live switch port's busier direction stays at or above that share of its link speed. `ALERT_LINK_MINUTES` (default 5) is how long it has to hold: every poll in that time must be at or above the line, so a burst that dips below starts the count again. Each port is its own alert, named after the switch, port number and port name, and sends one recovery when it drops back. A busy NAS or backup port can trip this, so start high and lengthen the minutes if it is noisy. It needs `NTFY_URL` or `ALERT_WEBHOOK_URL` like any other alert, and it is off while `ALERT_LINK_PERCENT` is unset.
+
 ## Running on a server
 
 Hearth has no TLS of its own, and its read-only pages and API are open, so put it behind a reverse proxy that limits who can reach it.

@@ -3351,7 +3351,7 @@ function alertStrip(info) {
   const on = (info.targets || []).length > 0;
   const kids = [el("span", { class: "nd-pulse " + (on ? "ok" : "idle") }, [el("i", { class: "ov-dot " + (on ? "ok" : "idle") }), on ? "Alerts to " + info.targets.join(" and ") : "Alerts off"])];
   if (on) {
-    kids.push(el("span", { class: "nd-stat" }, [(info.level === "warn" ? "Outages and warnings" : "Outages only") + " · after " + info.confirm + " polls"]));
+    kids.push(el("span", { class: "nd-stat" }, [(info.level === "warn" ? "Outages and warnings" : "Outages only") + " · after " + info.confirm + " polls" + (info.link_percent ? " · links at " + info.link_percent + "% for " + info.link_minutes + " min" : "")]));
     const test = el("button", { type: "button", class: "ghost" }, ["Send test"]);
     test.addEventListener("click", async () => {
       test.disabled = true;
