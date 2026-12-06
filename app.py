@@ -47,6 +47,9 @@ def summarize(sources: dict) -> dict:
         if key in ("pihole", "crowdsec", "vpn") and (item.get("tone") == "bad" or not item.get("ok")):
             side_down = True
             continue
+        if key == "vpn" and item.get("tone") == "warn":  # one of several VPN containers has no reading
+            side_down = True
+            continue
         configured.append(item)
     if not configured:
         return {"label": "Needs a look", "tone": "warn"} if side_down else {"label": "Waiting on credentials", "tone": "idle"}

@@ -51,3 +51,22 @@ def test_unset_is_idle_and_never_alarms():
     down = dict(idle, configured=True, ok=False, tone="bad")
     quiet = {"unifi": {"configured": True, "ok": True, "tone": "ok"}, "vpn": down}
     assert app.summarize(quiet)["label"] == "Needs a look" and app.summarize(quiet)["tone"] == "warn", "a dead VPN reading only warns"
+
+
+def test_several_containers():
+    from hearth.vpn import gather
+
+    text = METRICS + (
+        'container_network_receive_bytes_total{image="g",interface="eth0",name="kine-gluetun"} 9 1\n'
+        'container_network_receive_bytes_total{image="g",interface="tun0",name="kine-gluetun"} 743 1\n'
+        'container_network_transmit_bytes_total{image="g",interface="tun0",name="kine-gluetun"} 12 1\n'
+    )
+    found, missing = gather(text, ["kine-gluetun", "kine-wg-access", "kine-nope"])
+    assert [(i["device"], i["id"]) for i in found] == [("kine-gluetun", "tun0"), ("kine-wg-access", "wg0"), ("kine-wg-access", "wgexit")]
+    assert missing == ["kine-nope"]
+    assert found[0]["rx"] == 743.0 and found[0]["tx"] == 12.0
+
+
+def test_partial_vpn_only_warns():
+    partial = {"unifi": {"configured": True, "ok": True, "tone": "ok"}, "vpn": {"configured": True, "ok": True, "tone": "warn"}}
+    assert app.summarize(partial) == {"label": "Needs a look", "tone": "warn"}

@@ -1315,31 +1315,39 @@ function uplinkEntries(graph) {
   return { groups, short };
 }
 
-// WireGuard throughput, read by the poller from cAdvisor (see hearth/vpn.py). Joins the firewall links.
-function vpnCard() {
+// VPN throughput, read by the poller from cAdvisor (see hearth/vpn.py): one card per container, each with a
+// selector when that container has several tunnel interfaces. They join the firewall links.
+function vpnCards() {
   const src = statusData && statusData.sources && statusData.sources.vpn;
-  if (!src || !src.configured || !src.ok) return null;
+  if (!src || !src.configured || !src.ok) return [];
   const found = historyFor("vpn");
   const hist = found && found.interfaces && found.interfaces.length ? found : null;
-  const list = ((hist ? hist.interfaces : src.charts && src.charts.interfaces) || []).map((i) => Object.assign({}, i, { name: "VPN · " + i.name }));
-  if (!list.length) return null;
-  let saved = "";
-  try { saved = localStorage.getItem("hearth.vpn.iface") || ""; } catch (err) { saved = ""; }
-  const mount = el("div", { class: "vpn-card" });
-  const draw = (id) => {
-    const chart = list.find((i) => i.id === id) || list[0];
-    mount.replaceChildren(throughputCard(chart, {
-      axis: true,
-      choices: list,
-      selected: chart.id,
-      storeKey: "hearth.vpn.iface",
-      ranged: !!hist,
-      note: hist ? "" : "In is received through the tunnel, Out is sent into it.",
-      onChange: draw,
-    }));
-  };
-  draw(saved);
-  return mount;
+  const groups = new Map();
+  ((hist ? hist.interfaces : src.charts && src.charts.interfaces) || []).forEach((item) => {
+    const device = item.device || "";
+    if (!groups.has(device)) groups.set(device, []);
+    groups.get(device).push(Object.assign({}, item, { name: "VPN · " + item.name }));
+  });
+  return [...groups.entries()].map(([device, list]) => {
+    const storeKey = "hearth.vpn.iface." + device;
+    let saved = "";
+    try { saved = localStorage.getItem(storeKey) || ""; } catch (err) { saved = ""; }
+    const mount = el("div", { class: "vpn-card" });
+    const draw = (id) => {
+      const chart = list.find((i) => i.id === id) || list[0];
+      mount.replaceChildren(throughputCard(chart, {
+        axis: true,
+        choices: list.length > 1 ? list : [],
+        selected: chart.id,
+        storeKey,
+        ranged: !!hist,
+        note: hist ? "" : "In is received through the tunnel, Out is sent into it.",
+        onChange: draw,
+      }));
+    };
+    draw(saved);
+    return mount;
+  });
 }
 
 function uplinkSection(graph) {
@@ -1360,8 +1368,7 @@ function uplinkSection(graph) {
       return throughputCard(chart, { axis: true });
     });
     if (d.key === "fw") {
-      const vpn = vpnCard();
-      if (vpn) cards.push(vpn);
+      cards.push(...vpnCards());
     }
     kids.push(el("h3", { class: "uplink-group" }, [d.title]));
     kids.push(cards.length ? el("div", { class: "uplink-grid" }, cards) : el("p", { class: "empty" }, [d.empty]));
