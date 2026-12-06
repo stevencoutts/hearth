@@ -155,6 +155,11 @@ def ensure_schema(conn) -> None:
         """
     )
     conn.execute("CREATE INDEX IF NOT EXISTS history_name_id ON history (name, id)")
+    # t = the sample's own timestamp, tier = resolution (0 raw 15s; later steps add rolled-up tiers)
+    conn.execute("ALTER TABLE history ADD COLUMN IF NOT EXISTS t DOUBLE PRECISION")
+    conn.execute("ALTER TABLE history ADD COLUMN IF NOT EXISTS tier SMALLINT NOT NULL DEFAULT 0")
+    conn.execute("UPDATE history SET t = (sample->>'t')::float WHERE t IS NULL AND sample ? 't'")
+    conn.execute("CREATE INDEX IF NOT EXISTS history_name_tier_t ON history (name, tier, t)")
 
 
 def empty_sources() -> dict:
@@ -234,7 +239,7 @@ def discovered_peer(firewall: dict) -> dict:
 def load_histories(conn) -> None:
     for name, bucket in HISTORY_BUCKETS.items():
         rows = conn.execute(
-            "SELECT sample FROM history WHERE name = %s ORDER BY id DESC LIMIT %s",
+            "SELECT sample FROM history WHERE name = %s AND tier = 0 ORDER BY id DESC LIMIT %s",
             (name, HISTORY_LIMIT),
         ).fetchall()
         samples = []
@@ -248,13 +253,20 @@ def load_histories(conn) -> None:
         bucket.extend(samples[-HISTORY_LIMIT:])
 
 
+RAW_KEEP_SECONDS = 3600  # ponytail: raw 15s rows kept for an hour; rollup tiers (step 2) hold the longer ranges
+
+
 def save_histories(conn) -> None:
+    """Append samples not yet stored (newer than the last stored t), then drop raw rows past the keep window."""
     from psycopg.types.json import Jsonb
 
     for name, bucket in HISTORY_BUCKETS.items():
-        conn.execute("DELETE FROM history WHERE name = %s", (name,))
+        newest = conn.execute("SELECT max(t) FROM history WHERE name = %s AND tier = 0", (name,)).fetchone()[0]
         for sample in bucket[-HISTORY_LIMIT:]:
-            conn.execute("INSERT INTO history (name, sample) VALUES (%s, %s)", (name, Jsonb(sample)))
+            t = sample.get("t")
+            if isinstance(t, (int, float)) and (newest is None or t > newest):
+                conn.execute("INSERT INTO history (name, sample, t) VALUES (%s, %s, %s)", (name, Jsonb(sample), t))
+        conn.execute("DELETE FROM history WHERE name = %s AND tier = 0 AND t < %s", (name, time.time() - RAW_KEEP_SECONDS))
 
 
 def store_round(sources: dict, updated: datetime) -> None:
