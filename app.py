@@ -269,6 +269,52 @@ def save_histories(conn) -> None:
         conn.execute("DELETE FROM history WHERE name = %s AND tier = 0 AND t < %s", (name, time.time() - RAW_KEEP_SECONDS))
 
 
+# (tier, bucket seconds, keep seconds, source tier): 1-minute rows for 48h, 15-minute rows for 30d
+ROLLUPS = [(1, 60, 48 * 3600, 0), (2, 900, 30 * 86400, 1)]
+# values that are levels, not running totals: averaged per bucket (peak kept as <key>_max). Everything else is a counter.
+GAUGES = {"firewall": ("cpu", "mem"), "experience": ("excellent", "good", "fair", "poor")}
+
+
+def roll_samples(name: str, samples: list[dict], size: int) -> list[dict]:
+    """Collapse time-ordered samples into one per size-second bucket.
+
+    Counters keep the bucket's last sample, so rates over a bucket still come out of counter_rate.
+    Gauges become the bucket's average, with the peak beside it.
+    """
+    buckets: dict[int, list[dict]] = {}
+    for sample in samples:
+        buckets.setdefault(int(sample["t"] // size), []).append(sample)
+    rolled = []
+    for _, group in sorted(buckets.items()):
+        merged = dict(group[-1])
+        for key in GAUGES.get(name, ()):
+            vals = [x[key] for x in group if isinstance(x.get(key), (int, float))]
+            if vals:
+                merged[key] = round(sum(vals) / len(vals), 2)
+                merged[key + "_max"] = max(x.get(key + "_max", x[key]) for x in group if isinstance(x.get(key), (int, float)))
+        rolled.append(merged)
+    return rolled
+
+
+def rollup(conn, now: float | None = None) -> None:
+    """Turn each closed bucket of the finer tier into one row of the next, then expire old rows."""
+    from psycopg.types.json import Jsonb
+
+    now = time.time() if now is None else now
+    for name in HISTORY_BUCKETS:
+        for tier, size, keep, source in ROLLUPS:
+            done = conn.execute("SELECT max(t) FROM history WHERE name = %s AND tier = %s", (name, tier)).fetchone()[0]
+            start = (int(done // size) + 1) * size if done is not None else 0
+            rows = conn.execute(
+                "SELECT sample FROM history WHERE name = %s AND tier = %s AND t >= %s AND t < %s ORDER BY t",
+                (name, source, start, int(now // size) * size),
+            ).fetchall()
+            samples = [json.loads(r[0]) if isinstance(r[0], str) else r[0] for r in rows]
+            for sample in roll_samples(name, [x for x in samples if isinstance(x, dict) and "t" in x], size):
+                conn.execute("INSERT INTO history (name, sample, t, tier) VALUES (%s, %s, %s, %s)", (name, Jsonb(sample), sample["t"], tier))
+            conn.execute("DELETE FROM history WHERE name = %s AND tier = %s AND t < %s", (name, tier, now - keep))
+
+
 def store_round(sources: dict, updated: datetime) -> None:
     from psycopg.types.json import Jsonb
 
@@ -291,6 +337,7 @@ def store_round(sources: dict, updated: datetime) -> None:
                     (source, Jsonb(body), updated),
                 )
             save_histories(conn)
+            rollup(conn)
 
 
 def poll_devices() -> dict:

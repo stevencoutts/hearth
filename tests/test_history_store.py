@@ -55,3 +55,23 @@ def test_only_new_samples_are_appended():
 
 def test_empty_table_stores_everything():
     assert run([{"t": 1.0}, {"t": 2.0}, {"nope": 1}], []).inserted == [1.0, 2.0]
+
+
+def test_roll_keeps_last_counter_and_averages_gauges():
+    samples = [
+        {"t": 0.0, "cpu": 10, "mem": 50, "ifaces": [{"rx": 100}]},
+        {"t": 30.0, "cpu": 30, "mem": 50, "ifaces": [{"rx": 400}]},
+        {"t": 60.0, "cpu": 5, "mem": 40, "ifaces": [{"rx": 500}]},
+    ]
+    rolled = app.roll_samples("firewall", samples, 60)
+    assert [r["t"] for r in rolled] == [30.0, 60.0]
+    assert rolled[0]["ifaces"] == [{"rx": 400}]
+    assert (rolled[0]["cpu"], rolled[0]["cpu_max"]) == (20, 30)
+    # a second tier averages the averages but keeps the true peak
+    again = app.roll_samples("firewall", rolled + [{"t": 120.0, "cpu": 0, "mem": 0}], 900)
+    assert again[0]["cpu_max"] == 30
+
+
+def test_roll_leaves_counters_only_sources_alone():
+    rolled = app.roll_samples("switching", [{"t": 1.0, "switches": ["a"]}, {"t": 2.0, "switches": ["b"]}], 60)
+    assert rolled == [{"t": 2.0, "switches": ["b"]}]
