@@ -7,9 +7,9 @@ Local Docker dashboard for UniFi, OPNsense, Pi-hole, and UNAS Pro. A background 
 ## Pages
 
 - **Overview** (`/` and `/overview`) — Security, Switching, Wireless, DNS & DHCP, and Storage share one two-column grid of equal cells. Each block opens its page. Firewalls stack inside Security. Below 860px the board is one column. Security shows each firewall’s hostname, MASTER/BACKUP, and a few live readings. Switching shows how many UniFi switches are online. Wireless shows access points, clients, and the four experience counts. DNS shows dnsmasq leases, host records, and reservations, plus Pi-hole blocking and blocked percent when Pi-hole is configured. Storage shows pool use and a small chassis. No credentials stays “not set”. A failed poll marks that block only.
-- **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table. Gateway delay, interfaces, high availability, and the live firewall log follow.
-- **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them. Links between switches are colour-coded on the port grid and listed under each card. Hover or tab to a port for its link speed and duplex, PoE draw, live rate and load with a graph of the last few minutes, total traffic, and every client on it (name, IP, MAC, vendor, VLAN, connected time). A thin bar under each port shows its load and turns orange at half the link speed. The topology finds the ports each firewall uses from the firewalls' own interface MACs, then from port names and addresses.
-- **Wireless** (`/wireless`) — UniFi wireless client count, then a full-width Network experience chart (bars about 96px tall) of every wireless client that reported a signal. Access-point rows stay the same height and show a small Ubiquiti CDN photo when the model is U7PG2 (UAP-AC-Pro) or UAL6 (U6 Lite). Clicking a row opens that snapshot: firmware, radios, uplink, and clients. Restart is the only action; this controller's device API accepts only RESTART.
+- **Security** (`/security`) — OPNsense. Two cards, the configured firewall and the HA peer when sync names one, show gateways, CPU, memory, disk, uptime, load, and states. CPU and memory graphs stay below. The throughput chart defaults to WAN and can switch to the other interfaces that report traffic; those samples stay in the Postgres history table, and the Live / 1h / 24h / 7d switch beside the chart redraws it from that history. Gateway delay, interfaces, high availability, and the live firewall log follow.
+- **Switching** (`/switching`) — UniFi switches. How many are online, then each switch with port and client counts when the controller reports them. Links between switches are colour-coded on the port grid and listed under each card. Hover or tab to a port for its link speed and duplex, PoE draw, live rate and load with a graph of the last few minutes, total traffic, and every client on it (name, IP, MAC, vendor, VLAN, connected time). A thin bar under each port shows its load and turns orange at half the link speed. Below the cards, uplink graphs draw the busiest links (firewall to switch, switch to switch, switch to NAS) from the switch port at one end, with a bandwidth axis and the same range switch, followed by the summed switch throughput. The topology finds the ports each firewall uses from the firewalls' own interface MACs, then from port names and addresses.
+- **Wireless** (`/wireless`) — UniFi wireless client count, then a full-width Network experience chart (bars about 96px tall) of every wireless client that reported a signal; the range switch averages longer ranges down to its 30 columns. Access-point rows stay the same height and show a small Ubiquiti CDN photo when the model is U7PG2 (UAP-AC-Pro) or UAL6 (U6 Lite). Clicking a row opens that snapshot: firmware, radios, uplink, and clients. Restart is the only action; this controller's device API accepts only RESTART.
 - **DNS & DHCP** (`/dns`) — OPNsense Dnsmasq, only when that service is enabled. One section at a time: records, DHCP reservations, ranges, forwards, and active leases. Records and reservations are the same host overrides; a reservation is a host that has a MAC. Add, edit, and delete those four, and turn a lease into a reservation. Leases themselves stay read-only. Turned off or not installed stays an empty state with no add buttons. Writes go to the configured firewall, then the poller refreshes the snapshot. The API key needs Services: Dnsmasq DNS/DHCP. Pi-hole is its own section under that: blocking on or off, query and blocked counts from the latest snapshot, allow and deny lists, and local DNS records when that API exists. No Pi-hole configured stays a quiet empty state.
 - **Storage** (`/storage`) — UNAS Pro. Pool use, CPU, memory, receive rate, disks, and shares when a local user is configured. A chassis about 560px wide draws the screen on the left, bays 1–3 across the top, the RJ45 and SFP+ ports at the top right, and bays 4–7 along the bottom. Healthy bays glow green. A port glows green only when the stored device-info snapshot says that interface is connected. Bay slots are stored with the snapshot.
 - **Admin** (`/admin`) — add, update, or remove the UniFi, OPNsense, UNAS Pro, and Pi-hole connections. Pi-hole takes a base URL and either a v6 app password or a v5 API key. Shows where alerts go, with a Send test button, and Sign out when an admin password is set.
@@ -35,7 +35,7 @@ Set them in `.env` (see `.env.example`) or on the Admin page. Admin stores them 
 
 ## Database
 
-Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, Pi-hole, UNAS, and the HA peer) and `history` (chart samples, capped around 30). API keys and passwords stay in `data/hearth.json` and `.env`.
+Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, Pi-hole, UNAS, and the HA peer) and `history` (chart samples; see History below). API keys and passwords stay in `data/hearth.json` and `.env`.
 
 Local defaults, only for this network, are database `hearth`, user `hearth`, and password `hearth-local`. Override `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `DATABASE_URL` in `.env`. The named volume `postgres-data` keeps the database across rebuilds.
 
@@ -51,9 +51,23 @@ Pi-hole needs `PIHOLE_URL` and either `PIHOLE_PASSWORD` (v6 app password, tried 
 
 CrowdSec needs `CROWDSEC_URL` (the central Local API, for example `http://crowdsec.lan:8080`) and either `CROWDSEC_API_KEY` (a bouncer key, reads active decisions) or `CROWDSEC_MACHINE_ID` and `CROWDSEC_MACHINE_PASSWORD` (a machine login, reads the last 24 hours of alerts). With both, the CrowdSec page shows local bans, the community blocklist count, alerts per hour, and a per-server breakdown from each alert's machine ID. CrowdSec being unreachable shows the warning Needs a look. With no `CROWDSEC_URL` set, the page instead shows what the OPNsense CrowdSec plugin reports through the OPNsense API key: blocklist size, packets and bytes blocked, local bans, and bouncers. To watch several servers, list them in `data/hearth.json` under `crowdsec_servers` (each with `name`, `url`, `api_key`, `user`, `password`). The page then shows a card for the firewall and one for each server.
 
+## History
+
+Every poll adds one sample per chart (firewall interface counters plus CPU and memory, switch and port counters, access-point counters, and the wireless experience counts) to the `history` table. After each poll Hearth rolls closed buckets up into coarser tiers and drops what has aged out:
+
+| Tier | Resolution | Kept for | Used by |
+|---|---|---|---|
+| 0, raw | one poll (15 s) | 1 hour | Live and 1h |
+| 1 | 1 minute | 48 hours | 24h |
+| 2 | 15 minutes | 30 days | 7d |
+
+Counters (bytes, per port and per interface) keep the last sample of each bucket, so a rate over any bucket is still the difference between two samples. CPU, memory and the experience counts are levels, so a bucket stores their average and, as `<key>_max`, their peak. Live shows the last 30 samples held in memory. The 24h and 7d views fill in as the tiers do: a fresh install has nothing in tier 2 for a day or two.
+
+`/api/history?name=<firewall|switching|wireless|experience>&range=<1h|24h|7d>` returns one chart's series for that range, plus a `t` list of timestamps. Like `/api/status` it needs no sign-in. The chosen range is stored in `localStorage` as `hearth.range`.
+
 ## Sign-in
 
-Set `HEARTH_ADMIN_PASSWORD` in `.env` and every change needs a signed-in browser: Admin keys, DNS & DHCP edits, Pi-hole changes, and access-point restarts, plus reading `/api/admin`. The dashboard pages and `/api/status` stay open. The page asks for the password the first time a change needs it, then repeats the change.
+Set `HEARTH_ADMIN_PASSWORD` in `.env` and every change needs a signed-in browser: Admin keys, DNS & DHCP edits, Pi-hole changes, and access-point restarts, plus reading `/api/admin`. The dashboard pages, `/api/status` and `/api/history` stay open. The page asks for the password the first time a change needs it, then repeats the change.
 
 A sign-in is an HttpOnly, SameSite=Strict cookie that lasts 12 hours. It is signed with a key derived from the password, so it survives a restart, and changing the password signs everyone out. Behind an HTTPS reverse proxy that sets `X-Forwarded-Proto: https` the cookie is also marked Secure. Five wrong passwords from one address lock that address out for five minutes.
 
@@ -62,6 +76,25 @@ With no `HEARTH_ADMIN_PASSWORD`, Hearth stays open as before and Admin says so i
 ## Alerts
 
 Set `NTFY_URL` (the full topic URL, ntfy.sh or your own server, with `NTFY_TOKEN` for a protected topic) and/or `ALERT_WEBHOOK_URL`. After each poll Hearth checks every configured source, switch, access point, and firewall node. Something has to stay in a new state for `ALERT_CONFIRM` polls (default 2, so 30 seconds) before Hearth sends anything, so one missed poll stays quiet. An outage sends one message and its recovery one more. Only outages alert by default; `ALERT_LEVEL=warn` adds warnings such as gateway loss or delay. The webhook receives a JSON POST with `key`, `name`, `state`, `previous`, `detail`, `title`, and `time`. Alert state lives in memory, so a restart during an outage sends it again.
+
+## Running on a server
+
+Hearth has no TLS of its own, and its read-only pages and API are open, so put it behind a reverse proxy that limits who can reach it.
+
+- **Publish on loopback only.** Keep the app off the network by overriding the port in an untracked `docker-compose.override.yml`:
+
+  ```yaml
+  services:
+    hearth:
+      ports: !override
+        - "127.0.0.1:8123:8080"
+  ```
+
+- **Proxy it with nginx** (or any proxy) to `http://127.0.0.1:8123`, forwarding `Host` and `X-Forwarded-Proto`, with a certificate from certbot. `/api/status` shows your topology, MAC addresses and clients, and `/api/history` shows traffic, so restrict the vhost (`allow` your LAN or VPN ranges, `deny all`) and set `HEARTH_ADMIN_PASSWORD`.
+- **Reach the consoles from the container.** The host must be allowed to reach the firewall, UniFi and the rest. A service bound to the host's loopback or one network device is not reachable from a container, so give it a forwarder on the compose bridge, or pin the bridge subnet in the override so the address stays put.
+- **`data/` must belong to uid 65534** (`nobody`, the user the container runs as), with `hearth.json` mode 600, or saving from Admin fails.
+- **Update with `./deploy.sh`.** It pulls, rebuilds, waits for the container to be healthy and prints each source's status. If the pull changes a compose file it takes the stack down first, because `docker compose up -d` after a network change can leave the containers without DNS aliases, so `postgres` stops resolving. It leaves `.env` and `data/` alone and keeps the volume.
+- **Back up two things.** `data/hearth.json` and `.env` hold every credential and anything saved from Admin. The Postgres database (`pg_dumpall` from the `postgres` container) holds the history. Everything else rebuilds from git.
 
 ## Development
 
