@@ -469,6 +469,7 @@ function throughputCard(chart, options) {
     el("p", { class: "legend" }, [
       el("span", { class: "in" }, ["In " + (inText || "–")]),
       el("span", { class: "out" }, ["Out " + (outText || "–")]),
+      chart.speed ? el("span", {}, ["Link " + (chart.speed >= 1000 ? chart.speed / 1000 + " Gbps" : chart.speed + " Mbps")]) : "",
     ]),
     rates
       ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, drawnPeak(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true, times } : options.wide ? { w: 1200, h: 200 } : null)
