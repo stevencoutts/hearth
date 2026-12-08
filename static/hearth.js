@@ -327,6 +327,18 @@ function trendChart(series, yMax, label, box) {
     const unit = svg("text", { x: padL - 6, y: 9, class: "ax", "text-anchor": "end" });
     unit.textContent = "Mbps";
     nodes.push(unit);
+    // clock along the bottom: five marks, each the time of the sample drawn at that x
+    const times = (box.times || []).slice(-count);
+    if (times.length === count && count > 4) {
+      const days = times[count - 1] - times[0] > 2 * 86400;
+      for (let k = 0; k <= 4; k++) {
+        const i = Math.round((k * (count - 1)) / 4);
+        const when = new Date(times[i] * 1000);
+        const text = svg("text", { x: xOf(i).toFixed(1), y: h - 4, class: "ax", "text-anchor": k === 0 ? "start" : k === 4 ? "end" : "middle" });
+        text.textContent = (days ? when.toLocaleDateString("en-GB", { weekday: "short" }) + " " : "") + when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        nodes.push(text);
+      }
+    }
     nodes.push(svg("line", { x1: padL, y1: padY, x2: padL, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
   }
   nodes.push(svg("line", { x1: padL, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
@@ -430,6 +442,8 @@ function throughputCard(chart, options) {
     { values: outgoing, color: "var(--out)", fill: true },
     { values: incoming, color: "var(--cyan)", fill: true },
   ];
+  // ponytail: live samples carry no timestamps, so assume one per 15 s poll ending now
+  const times = chart.t || incoming.map((_, i) => Date.now() / 1000 - (incoming.length - 1 - i) * 15);
   const heading = [
     el("h2", {}, [chart.name || "Throughput"]),
     device ? el("span", { class: "unit" }, [device]) : "",
@@ -457,7 +471,7 @@ function throughputCard(chart, options) {
       el("span", { class: "out" }, ["Out " + (outText || "–")]),
     ]),
     rates
-      ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, drawnPeak(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, drawnPeak(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true, times } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
@@ -1300,7 +1314,7 @@ function uplinkChart(graph, switchId, ports, name, device, hist) {
   const text = (v) => (v == null ? "–" : rateTextBytes(v));
   // link speed in Mb/s (summed across a LAG), unknown if any member has none
   const speed = infos.every((i) => i.speed > 0) ? infos.reduce((sum, i) => sum + i.speed, 0) : 0;
-  return { name, device, speed, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
+  return { name, device, speed, t: hp ? hist.t : null, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
 }
 
 function uplinkEntries(graph) {
@@ -1348,7 +1362,7 @@ function vpnCards() {
     try { saved = localStorage.getItem(storeKey) || ""; } catch (err) { saved = ""; }
     const mount = el("div", { class: "vpn-card" });
     const draw = (id) => {
-      const chart = list.find((i) => i.id === id) || list[0];
+      const chart = Object.assign({ t: hist ? hist.t : null }, list.find((i) => i.id === id) || list[0]);
       mount.replaceChildren(throughputCard(chart, {
         axis: true,
         choices: list.length > 1 ? list : [],
