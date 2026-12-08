@@ -452,7 +452,7 @@ function throughputCard(chart, options) {
       el("span", { class: "out" }, ["Out " + (outText || "–")]),
     ]),
     rates
-      ? trendChart(pair, options.axis ? Math.max((4096 * 8) / 1e6, rateScale(pair)) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, rateScale(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
@@ -1293,7 +1293,9 @@ function uplinkChart(graph, switchId, ports, name, device, hist) {
   const outs = sumSeries(infos.map((i) => seriesOf(i).out || []));
   const last = (list) => { for (let i = list.length - 1; i >= 0; i--) if (typeof list[i] === "number") return list[i]; return null; };
   const text = (v) => (v == null ? "–" : rateTextBytes(v));
-  return { name, device, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
+  // link speed in Mb/s (summed across a LAG), unknown if any member has none
+  const speed = infos.every((i) => i.speed > 0) ? infos.reduce((sum, i) => sum + i.speed, 0) : 0;
+  return { name, device, speed, in: ins, out: outs, in_text: text(last(ins)), out_text: text(last(outs)) };
 }
 
 function uplinkEntries(graph) {
