@@ -245,16 +245,13 @@ function linePath(points) {
   return d;
 }
 
-// round bandwidth marks (bytes/s, 1024 steps) up to about three, for a left axis
-function axisTicks(max) {
-  const units = ["B/s", "KB/s", "MB/s", "GB/s"];
-  let i = 0, m = max;
-  while (m >= 1024 && i < units.length - 1) { m /= 1024; i++; }
-  const raw = m / 4;
+// round marks for a left axis in Mbps, about four of them; the unit is drawn once at the top
+function axisTicksMbps(max) {
+  const raw = max / 4;
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map((k) => k * pow).find((v) => v >= raw);
   const ticks = [];
-  for (let k = 1; k * step <= m; k++) ticks.push({ value: k * step * Math.pow(1024, i), label: +(k * step).toFixed(1) + " " + units[i] });
+  for (let k = 1; k * step <= max; k++) ticks.push({ value: k * step, label: String(+(k * step).toFixed(3)) });
   return ticks;
 }
 
@@ -319,7 +316,7 @@ function trendChart(series, yMax, label, box) {
   if (defs.length) nodes.push(svg("defs", {}, defs));
   if (box && box.axis) {
     // left axis: faint gridlines with the bandwidth at each, so the scale can be read
-    const marks = [{ value: 0, label: "0" }].concat(axisTicks(peak));
+    const marks = [{ value: 0, label: "0" }].concat(axisTicksMbps(peak));
     marks.forEach((tick) => {
       const y = yOf(tick.value);
       if (tick.value > 0) nodes.push(svg("line", { x1: padL, y1: y.toFixed(1), x2: w - padX, y2: y.toFixed(1), stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "2 4", "vector-effect": "non-scaling-stroke" }));
@@ -327,6 +324,9 @@ function trendChart(series, yMax, label, box) {
       text.textContent = tick.label;
       nodes.push(text);
     });
+    const unit = svg("text", { x: padL - 6, y: 9, class: "ax", "text-anchor": "end" });
+    unit.textContent = "Mbps";
+    nodes.push(unit);
     nodes.push(svg("line", { x1: padL, y1: padY, x2: padL, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
   }
   nodes.push(svg("line", { x1: padL, y1: base, x2: w - padX, y2: base, stroke: "var(--axis)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
@@ -411,8 +411,15 @@ function throughputCard(chart, options) {
     ]);
   }
   const device = chart.device && chart.device !== chart.name ? chart.device : "";
-  const incoming = chart.in || [];
-  const outgoing = chart.out || [];
+  // axis cards are drawn in megabits per second; the data arrives as bytes per second
+  const mbit = !!options.axis;
+  const toMbps = (list) => (list || []).map((v) => (typeof v === "number" ? (v * 8) / 1e6 : v));
+  const incoming = mbit ? toMbps(chart.in) : chart.in || [];
+  const outgoing = mbit ? toMbps(chart.out) : chart.out || [];
+  const lastOf = (list) => { for (let i = list.length - 1; i >= 0; i--) if (typeof list[i] === "number") return list[i]; return null; };
+  const mbpsText = (v) => (v == null ? "–" : (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)) + " Mbps");
+  const inText = mbit ? mbpsText(lastOf(incoming)) : chart.in_text;
+  const outText = mbit ? mbpsText(lastOf(outgoing)) : chart.out_text;
   const rates = incoming.concat(outgoing).some((value) => typeof value === "number");
   const pair = [
     { values: outgoing, color: "var(--out)", fill: true },
@@ -441,11 +448,11 @@ function throughputCard(chart, options) {
   const card = el("section", { class: "panel meter" }, [
     top,
     el("p", { class: "legend" }, [
-      el("span", { class: "in" }, ["In " + (chart.in_text || "–")]),
-      el("span", { class: "out" }, ["Out " + (chart.out_text || "–")]),
+      el("span", { class: "in" }, ["In " + (inText || "–")]),
+      el("span", { class: "out" }, ["Out " + (outText || "–")]),
     ]),
     rates
-      ? trendChart(pair, options.axis ? Math.max(4096, rateScale(pair)) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, options.axis ? Math.max((4096 * 8) / 1e6, rateScale(pair)) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
