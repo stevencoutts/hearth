@@ -347,6 +347,11 @@ function rateScale(series) {
   return peak > 0 ? steady(peak * 1.3) : 1;
 }
 
+// the highest point as drawn (after smoothing), so an axis card's peak touches the top
+function drawnPeak(series) {
+  return series.flatMap((item) => softened(plotted(item.values))).reduce((max, v) => (typeof v === "number" ? Math.max(max, v) : max), 0);
+}
+
 function meterText(src, label) {
   const item = ((src && src.meters) || []).find((row) => row.label === label);
   return item && item.text ? item.text : "–";
@@ -452,7 +457,7 @@ function throughputCard(chart, options) {
       el("span", { class: "out" }, ["Out " + (outText || "–")]),
     ]),
     rates
-      ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, rateScale(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
+      ? trendChart(pair, options.axis ? Math.min(chart.speed || Infinity, Math.max((4096 * 8) / 1e6, drawnPeak(pair))) : rateScale(pair), (chart.name || "Interface") + " throughput", options.axis ? { w: 600, h: 170, axis: true } : options.wide ? { w: 1200, h: 200 } : null)
       : el("p", { class: "empty" }, [histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet"]),
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
