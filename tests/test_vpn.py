@@ -24,7 +24,7 @@ container_network_receive_bytes_total{image="x",interface="wg0",name="some-other
 def test_parse_counters():
     found = parse_counters(METRICS, "kine-wg-access")
     assert sorted(found) == ["wg0", "wgexit"], "the container's own eth0 and other containers are left out"
-    assert found["wg0"] == {"rx": 29657820.0, "tx": 1184173128.0}
+    assert found["wg0"] == {"rx": 29657820.0, "tx": 1184173128.0, "ts": 1796590710.092}
     assert sorted(parse_counters(METRICS, "kine-wg-access", {"eth0"})) == ["eth0"], "VPN_INTERFACES overrides the filter"
     assert parse_counters(METRICS, "missing") == {}
 
@@ -61,10 +61,34 @@ def test_several_containers():
         'container_network_receive_bytes_total{image="g",interface="tun0",name="kine-gluetun"} 743 1\n'
         'container_network_transmit_bytes_total{image="g",interface="tun0",name="kine-gluetun"} 12 1\n'
     )
-    found, missing = gather(text, ["kine-gluetun", "kine-wg-access", "kine-nope"])
+    found, missing, stale = gather(text, ["kine-gluetun", "kine-wg-access", "kine-nope"])
+    assert stale == {}, "without a clock nothing is judged stale"
     assert [(i["device"], i["id"]) for i in found] == [("kine-gluetun", "tun0"), ("kine-wg-access", "wg0"), ("kine-wg-access", "wgexit")]
     assert missing == ["kine-nope"]
     assert found[0]["rx"] == 743.0 and found[0]["tx"] == 12.0
+
+
+def test_stale_cadvisor_leaves_a_gap_not_a_spike():
+    from hearth.vpn import gather, vpn_charts
+
+    def scrape(rx, stamp_ms):
+        return (f'container_network_receive_bytes_total{{image="g",interface="tun0",name="kine-gluetun"}} {rx} {stamp_ms}\n'
+                f'container_network_transmit_bytes_total{{image="g",interface="tun0",name="kine-gluetun"}} {rx} {stamp_ms}\n')
+
+    found, missing, stale = gather(scrape(1000, 1_000_000), ["kine-gluetun"], now=1000.0 + 300)
+    assert stale == {"kine-gluetun": 1000.0} and missing == []
+    assert found[0]["rx"] is None and found[0]["tx"] is None, "a frozen counter is not reported as traffic"
+    fresh, _, stale = gather(scrape(1000, 1_000_000), ["kine-gluetun"], now=1000.0 + 30)
+    assert stale == {} and fresh[0]["rx"] == 1000.0
+
+    # 2 fresh polls, 4 stale ones, then cAdvisor catches up with a huge jump: no spike, just a gap and a fresh start
+    rows = [(0, 1000, 0), (15, 2500, 15)] + [(15 * i, 2500, 15) for i in range(2, 6)] + [(90, 9e9, 90), (105, 9e9 + 1500, 105)]
+    history = []
+    for t, rx, stamp in rows:
+        ifaces, _, _ = gather(scrape(rx, int(stamp * 1000)), ["kine-gluetun"], now=float(t), stale_after=20)
+        history.append({"t": float(t), "ifaces": ifaces})
+    chart = vpn_charts(history)[0]
+    assert max(v for v in chart["in"] if v is not None) == 100.0, chart["in"]
 
 
 def test_partial_vpn_only_warns():

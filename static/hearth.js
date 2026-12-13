@@ -1348,7 +1348,16 @@ function uplinkEntries(graph) {
 // selector when that container has several tunnel interfaces. They join the firewall links.
 function vpnCards() {
   const src = statusData && statusData.sources && statusData.sources.vpn;
-  if (!src || !src.configured || !src.ok) return [];
+  if (!src || !src.configured) return [];
+  if (!src.ok) {
+    // keep the card in place so a broken reading is seen, not just missed
+    return [el("section", { class: "panel meter vpn-card" }, [
+      el("div", { class: "meter-top" }, [el("h2", {}, ["VPN"]), src.host ? el("span", { class: "unit" }, [src.host]) : ""]),
+      el("p", { class: "empty" }, [(src.status_label || "Unreachable") + (src.hint ? ": " + src.hint : "")]),
+    ])];
+  }
+  const staleSince = new Map((src.stale || []).map((s) => [s.device, s.since]));
+  const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const found = historyFor("vpn");
   const hist = found && found.interfaces && found.interfaces.length ? found : null;
   const groups = new Map();
@@ -1370,7 +1379,9 @@ function vpnCards() {
         selected: chart.id,
         storeKey,
         ranged: !!hist,
-        note: hist ? "" : "In is received through the tunnel, Out is sent into it.",
+        note: staleSince.has(device)
+          ? "cAdvisor has not refreshed this container since " + clock(staleSince.get(device)) + ". Rates stay blank until it does."
+          : hist ? "" : "In is received through the tunnel, Out is sent into it.",
         onChange: draw,
       }));
     };
