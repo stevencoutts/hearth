@@ -156,7 +156,7 @@ main { min-height: 0; overflow: auto; padding: 12px; display: flex; flex-directi
 .heroes.compact .figure { padding: 6px 10px 8px; }
 .heroes.compact .num, .heroes.compact .figure.emph .num { font-size: 20px; }
 .heroes.compact h2 { margin-bottom: 4px; }
-.meters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .meter { display: grid; gap: 6px; align-content: start; }
 .meter h2 { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
 .meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
