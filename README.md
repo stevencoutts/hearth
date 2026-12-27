@@ -98,6 +98,7 @@ Hearth has no TLS of its own, and its read-only pages and API are open, so put i
 - **Reach the consoles from the container.** The host must be allowed to reach the firewall, UniFi and the rest. A service bound to the host's loopback or one network device is not reachable from a container, so give it a forwarder on the compose bridge, or pin the bridge subnet in the override so the address stays put.
 - **`data/` must belong to uid 65534** (`nobody`, the user the container runs as), with `hearth.json` mode 600, or saving from Admin fails.
 - **Update with `./deploy.sh`.** It pulls, rebuilds, waits for the container to be healthy and prints each source's status. If the pull changes a compose file it takes the stack down first, because `docker compose up -d` after a network change can leave the containers without DNS aliases, so `postgres` stops resolving. It leaves `.env` and `data/` alone and keeps the volume.
+- **osiris deploys itself.** A user cron job on the live host runs every two minutes and, when `origin/main` has moved, calls `./deploy.sh`. `./deploy.sh` remains the manual path. The timer uses `deploy-if-changed.sh` and skips the rebuild when HEAD already matches `origin/main`.
 - **Back up two things.** `data/hearth.json` and `.env` hold every credential and anything saved from Admin. The Postgres database (`pg_dumpall` from the `postgres` container) holds the history. Everything else rebuilds from git.
 
 ## Development
