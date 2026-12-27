@@ -35,7 +35,7 @@ Set them in `.env` (see `.env.example`) or on the Admin page. Admin stores them 
 
 ## Database
 
-Postgres 16 runs as the `postgres` service on the compose network. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, Pi-hole, UNAS, and the HA peer) and `history` (chart samples; see History below). API keys and passwords stay in `data/hearth.json` and `.env`.
+Postgres 19 runs as the `postgres` service on the compose network. The volume mounts at `/var/lib/postgresql`, which is where the 18+ image keeps its data. Its port is not published on the host. Hearth connects with `DATABASE_URL`. On startup it creates two tables if they are missing: `snapshot` (one JSON row each for UniFi, OPNsense, DNS, Pi-hole, UNAS, and the HA peer) and `history` (chart samples; see History below). API keys and passwords stay in `data/hearth.json` and `.env`.
 
 Local defaults, only for this network, are database `hearth`, user `hearth`, and password `hearth-local`. Override `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, or `DATABASE_URL` in `.env`. The named volume `postgres-data` keeps the database across rebuilds.
 
