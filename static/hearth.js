@@ -265,7 +265,7 @@ function trendChart(series, yMax, label, box) {
   const lone = wide ? 5 : 3.5;
   const halo = wide ? 14 : 9;
   const endDot = wide ? 4.2 : 3.2;
-  const drawn = series.map((item) => softened(plotted(item.values)));
+  const drawn = series.map((item) => softened(box && box.keepGaps ? (item.values || []) : plotted(item.values)));
   const count = Math.max(1, ...drawn.map((values) => values.length));
   const peak = yMax > 0 ? yMax : 1;
   const xOf = (i) => (count <= 1 ? w / 2 : padL + ((w - padL - padX) * i) / (count - 1));
@@ -477,6 +477,34 @@ function throughputCard(chart, options) {
   ]);
   const note = options.note || (options.ranged && RANGE_NOTES[histRange]);
   if (note) card.append(el("p", { class: "host" }, [note]));
+  return card;
+}
+
+function familyCard(charts) {
+  charts = charts || {};
+  const found = historyFor("firewall");
+  const hist = found && found.families ? found : null;
+  const fam = (hist ? hist.families : charts.families) || {};
+  const ipv4 = fam.ipv4 || [];
+  const ipv6 = fam.ipv6 || [];
+  const known = ipv4.concat(ipv6).some((value) => typeof value === "number");
+  const times = (hist && hist.t) || ipv4.map((_, i) => Date.now() / 1000 - (ipv4.length - 1 - i) * 15);
+  const pair = [
+    { values: ipv4, color: "var(--cyan)", fill: true },
+    { values: ipv6, color: "var(--warn)", fill: true },
+  ];
+  const card = el("section", { class: "panel meter" }, [
+    el("div", { class: "meter-top" }, [el("h2", {}, ["IPv4 and IPv6"])]),
+    el("p", { class: "legend" }, [
+      el("span", { class: "in" }, ["IPv4 " + (fam.ipv4_text || "–")]),
+      el("span", { class: "v6" }, ["IPv6 " + (fam.ipv6_text || "–")]),
+    ]),
+    known
+      ? trendChart(pair, rateScale(pair), "IPv4 and IPv6 byte rate", { w: 1200, h: 200, times, keepGaps: true })
+      : el("p", { class: "empty" }, [charts.family_note || (histRange === "live" ? "Rate starts on the next poll" : "Not enough history for this range yet")]),
+  ]);
+  const note = charts.family_note || (hist ? RANGE_NOTES[histRange] : "Forwarded bytes over the last 5 minutes");
+  if (known && note) card.append(el("p", { class: "host" }, [note]));
   return card;
 }
 
@@ -740,6 +768,7 @@ function renderSecurity(data) {
   const charts = src.charts || {};
   const meters = el("div", { class: "meters" });
   meters.append(firewallThroughput(charts));
+  meters.append(familyCard(charts));
   board.append(meters);
   const top = el("div", { class: "sections sx-one" }, [sxHa(src)]);
   board.append(top, sxInterfaces(src, charts));

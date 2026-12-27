@@ -575,6 +575,53 @@ def _iface_sort(item: dict, wan_id: str) -> tuple:
     return (rank, name, str(item.get("id") or ""))
 
 
+FAMILY_WINDOW = 300  # Insight keeps source-address totals in 5 minute buckets
+
+
+def family_rates(rows, window: float):
+    """IPv4 and IPv6 bytes per second from Insight source totals.
+
+    Each flow is stored twice, once in each direction. Only the inbound row is counted, so a forwarded flow is not doubled.
+    """
+    if not isinstance(rows, list) or window <= 0:
+        return None
+    ipv4 = ipv6 = 0.0
+    seen = False
+    for row in rows:
+        if not isinstance(row, dict) or str(row.get("direction") or "") != "in":
+            continue
+        addr = str(row.get("src_addr") or "").strip()
+        total = as_float(row.get("total"))
+        if not addr or total is None:
+            continue
+        seen = True
+        if ":" in addr:
+            ipv6 += total
+        else:
+            ipv4 += total
+    if not seen:
+        return None
+    return chart_num(ipv4 / window), chart_num(ipv6 / window)
+
+
+def read_family_rates(url: str, token: str):
+    """Recent forwarded byte rates by address family. A failed read leaves the rest of the firewall poll alone."""
+    now = int(time.time())
+    path = (
+        "/api/diagnostics/networkinsight/top/FlowSourceAddrTotals/"
+        f"{now - FAMILY_WINDOW}/{now}/src_addr,direction/octets/10000"
+    )
+    rows, error = fetch_opnsense(url, token, [path])
+    if error:
+        if error == "Missing permission for this read":
+            return None, "The key needs Diagnostics: Network Insight."
+        return None, error
+    rates = family_rates(rows, FAMILY_WINDOW)
+    if rates is None:
+        return None, "No NetFlow samples yet"
+    return rates, ""
+
+
 def firewall_charts(history: list[dict], gateways=None) -> dict:
     catalog = catalog_ifaces(history)
     chosen, note = pick_chart_iface(catalog, gateways)
@@ -582,6 +629,8 @@ def firewall_charts(history: list[dict], gateways=None) -> dict:
     wan_id = chosen["id"] if chosen and not note else ""
     interfaces.sort(key=lambda item: _iface_sort(item, wan_id))
     throughput = next((item for item in interfaces if chosen and item["id"] == chosen["id"]), None)
+    ipv4 = [chart_num(sample.get("v4")) for sample in history]
+    ipv6 = [chart_num(sample.get("v6")) for sample in history]
     return {
         "cpu": [chart_num(sample.get("cpu")) for sample in history],
         "memory": [chart_num(sample.get("mem")) for sample in history],
@@ -589,14 +638,20 @@ def firewall_charts(history: list[dict], gateways=None) -> dict:
         "interfaces": interfaces,
         "wan": wan_id,
         "note": note,
+        "families": {
+            "ipv4": ipv4,
+            "ipv6": ipv6,
+            "ipv4_text": rate_text(latest_number(ipv4)),
+            "ipv6_text": rate_text(latest_number(ipv6)),
+        },
     }
 
 
-def remember_firewall(cpu, mem, payload, gateways=None) -> dict:
-    push_sample(
-        HISTORY,
-        {"t": time.time(), "cpu": cpu, "mem": mem, "ifaces": interface_counters(payload)},
-    )
+def remember_firewall(cpu, mem, payload, gateways=None, rates=None) -> dict:
+    sample = {"t": time.time(), "cpu": cpu, "mem": mem, "ifaces": interface_counters(payload)}
+    if rates:
+        sample["v4"], sample["v6"] = rates
+    push_sample(HISTORY, sample)
     return firewall_charts(HISTORY, gateways)
 
 
@@ -1420,12 +1475,15 @@ def collect_opnsense() -> dict:
         )
         gateway_cfg, _cfg_err = got["gateway_cfg"]
         gateway_rows = gateway_cfg.get("rows") if isinstance(gateway_cfg, dict) else None
+        rates, family_note = read_family_rates(url, token)
         presented["charts"] = remember_firewall(
             cpu_percent(resources, cpu_used),
             memory_percent(resources),
             interfaces if interfaces else [],
             gateway_rows if isinstance(gateway_rows, list) else [],
+            rates,
         )
+        presented["charts"]["family_note"] = family_note
         notes = []
         if gw_err and not items:
             notes.append("Gateways: " + gw_err)

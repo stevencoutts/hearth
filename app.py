@@ -278,7 +278,7 @@ def save_histories(conn) -> None:
 # (tier, bucket seconds, keep seconds, source tier): 1-minute rows for 48h, 15-minute rows for 30d
 ROLLUPS = [(1, 60, 48 * 3600, 0), (2, 900, 30 * 86400, 1)]
 # values that are levels, not running totals: averaged per bucket (peak kept as <key>_max). Everything else is a counter.
-GAUGES = {"firewall": ("cpu", "mem"), "experience": ("excellent", "good", "fair", "poor")}
+GAUGES = {"firewall": ("cpu", "mem", "v4", "v6"), "experience": ("excellent", "good", "fair", "poor")}
 
 
 def roll_samples(name: str, samples: list[dict], size: int) -> list[dict]:
@@ -330,7 +330,7 @@ def shape_history(name: str, samples: list[dict]) -> dict:
     out = {"t": [x["t"] for x in samples]}
     if name == "firewall":
         charts = firewall_charts(samples)
-        out.update(cpu=charts["cpu"], memory=charts["memory"], interfaces=charts["interfaces"])
+        out.update(cpu=charts["cpu"], memory=charts["memory"], interfaces=charts["interfaces"], families=charts["families"])
         out["cpu_max"] = [chart_num(x.get("cpu_max", x.get("cpu"))) for x in samples]
         out["memory_max"] = [chart_num(x.get("mem_max", x.get("mem"))) for x in samples]
     elif name == "switching":

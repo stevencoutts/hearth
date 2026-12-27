@@ -289,6 +289,7 @@ button.danger { color: var(--bad); border-color: var(--bad); background: transpa
 .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
 .legend .in { color: var(--cyan); }
 .legend .out { color: var(--out); }
+.legend .v6 { color: var(--warn); }
 .log-count { display: grid; gap: 4px; margin: 0 0 8px; }
 .stack { display: flex; height: 7px; background: var(--wash); }
 .stack i { display: block; min-width: 3px; }
